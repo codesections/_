@@ -78,7 +78,7 @@ the `README` file in its directory.
 
   * `Test::Doctest::Markdown` - tests Raku code blocks from `README`s or other markdown files and,
     optionally, compares their output to `# OUTPUT: «…»`
-    comments. [README](lib/Test/Doctest/Markdown/README.md); [src](lib/Test/Doctest/Markdown/Markdown.md)
+    comments. [README](lib/Test/Doctest/Markdown/README.md); [src](lib/Test/Doctest/Markdown/Markdown.rakumod)
 
   * `Test::Fluent` - A thin wrapper over [Test](https://docs.raku.org/type/Test) that lets you
     describe tests in [declarator

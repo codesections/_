@@ -1,0 +1,32 @@
+use Test;
+plan 10;
+
+#| What &doctest reports about these code blocks, each given without its fence
+sub report(*@blocks) {
+    my $markdown = @blocks.map({ “```raku\n$_\n```\n” }).join(“\nSome text.\n\n”);
+    results($markdown)
+}
+sub results(Str $markdown) {
+    my $doctest = run $*EXECUTABLE, “-I{$?FILE.IO.parent(3)}”, ‘-e’, ‘use _ :Test; doctest(@*ARGS[0])’,
+                      $markdown, :out, :err;
+    $doctest.err.slurp(:close);
+    $doctest.out.slurp(:close).lines.map(*.match(/^ [‘not ’]? ‘ok’/)).grep(?*)».Str.List
+}
+
+is-deeply report(‘say “it's 5” # OUTPUT: «it's 5»’), (‘ok’,), ‘Expected output can have an apostrophe’;
+is-deeply report(‘say 5 # OUTPUT: «5␤»’), (‘ok’,), ‘␤ stands for a newline’;
+is-deeply report(“say 1; # OUTPUT: «1»\nsay 2; # OUTPUT: «2»”,
+                 “say 1; # OUTPUT: «2»\nsay 2; # OUTPUT: «1»”),
+          (‘ok’, ‘not ok’), ‘Output has to come in the order of the comments’;
+is-deeply report(‘class A { }’, ‘class A { }’), (‘ok’, ‘ok’), ‘Two blocks can declare the same class’;
+is-deeply report(‘say 1 +’, ‘die “no”’, ‘exit 3’, ‘say 1’), (‘not ok’, ‘not ok’, ‘not ok’, ‘ok’),
+          ‘A block that fails is one failed test, and the next one still runs’;
+is-deeply report(“use v6.e.PREVIEW;\nsay \$*RAKU.version # OUTPUT: «6.e»”,
+                 ‘say $*RAKU.version # OUTPUT: «6.d»’), (‘ok’, ‘ok’), ‘A block says its language version’;
+is-deeply report(‘sub MAIN($file) { … }’), (‘ok’,), ‘A MAIN is not called’;
+is-deeply results(“```rakudoc\n=head1\n```\n~~~raku\nsay 1\n~~~\n”), (‘ok’,),
+          ‘Only blocks of Raku are tested, whichever fence they have’;
+
+my $block = “```raku\nsay \$x # OUTPUT: «7»\n```\n”;
+is-deeply results(“<!--doctest hidden => 'my \$x = 7;' -->\n$block”),   (‘ok’,), ‘Hidden code runs first’;
+is-deeply results(“<!-- doctest \{hidden => 'my \$x = 7;'} -->\n$block”), (‘ok’,), ‘… in braces as well’;
