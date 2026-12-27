@@ -20,7 +20,7 @@ shorter name (well, and that it completes the pattern created by [`$_`, `@_`, an
 <!--doctest hidden => 'use _;' -->
 ```raku
 sub f(UInt $n) { $n == 0|1  ?? $n !! &_($n-1) + &_($n-2) }
-say f(5);           # OUTPUT: «85»
+say f(5);           # OUTPUT: «5»
 ```
 
 Please note that (as the lack of a `?` in its name indicates) `&_` is a run-time construct rather
