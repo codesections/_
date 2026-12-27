@@ -4,7 +4,7 @@ need Pattern::Match;
 need Text::Paragraphs;
 need Text::Wrap;
 need Test::Fluent;
-need Test::Doctest::Markdown;
+need Test::Doctest::Markdown:ver<0.0.3+>;   # or an older one, installed elsewhere, can be found first
 
 my constant &_ = &Self::Recursion::term:<&_>;
 
