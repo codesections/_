@@ -1,5 +1,5 @@
 use Test;
-plan 35;
+plan 37;
 
 #| What &doctest reports about these code blocks, each given without its fence
 sub report(*@blocks) {
@@ -45,6 +45,9 @@ is-deeply report(‘say 5 # OUTPUT: 6’, “say 5 # OUTPUT: «6”), (‘not ok
 is-deeply report(‘$*OUT.write: Blob.new(255, 10)’, ‘say 1’), (‘ok’, ‘ok’), ‘A block can print what is not UTF-8’;
 is-deeply report(“# hi\nuse v6.e.PREVIEW;\nsay \$*RAKU.version # OUTPUT: «v6.e»”), (‘ok’,),
           ‘A language version can come after a comment’;
+is-deeply report(“# This needs no use v6.e.PREVIEW;\nsay \$*RAKU.version # OUTPUT: «v6.d»”), (‘ok’,), ‘… but not in one’;
+is-deeply report(“{‘#’ x 40}\n# Section\n{‘#’ x 40}\n\nsay 1 # OUTPUT: «1»”), (‘ok’,),
+          ‘A block that begins with long lines of # does not take forever’;
 
 # Fences, as in CommonMark
 my $die = ‘die “no”’;

@@ -50,7 +50,7 @@ sub in-order(Str $printed, @expected) {
 #| own, which finds the modules that this one finds.  A MAIN in it is not called, so an example can show one.
 sub ran(Str $code, Str :$hidden = ‘’) {
     # EVAL cannot raise the language version
-    my $version = ($code, $hidden).map(*.match(/^ [\s | ‘#’ \N*]* <( ‘use v6’ <-[;\n]>* ‘;’ )>/)).first(?*) // ‘’;
+    my $version = ($code, $hidden).map(*.match(/^ [\s | ‘#’ \N* \n]* <( ‘use v6’ <-[;\n]>* ‘;’ )>/)).first(?*) // ‘’;
     my $program = (|(“$hidden.chomp()\n” if $hidden), $code)».subst($version, ‘’).join;
     my @lib     = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map({ “-I{.prefix}” });
     my $end     = “[end of block {(^10¹⁵).pick}]”;
