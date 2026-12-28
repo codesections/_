@@ -64,7 +64,7 @@ say $file.slurp(:bin); # OUTPUT: «Buf[uint8]:0x<5A 6F EB 0A>»
     something and writes it back can still undo another program's change.
   * **Not that it works where `spurt` works.**  It needs permission to create a file in the
     directory, and room for the old contents and the new ones side by side.  It refuses a link that
-    leads to no file.
+    leads to no file, and a device, a pipe or a socket.
   * **Not secrecy in a directory that others can read.**  For an instant the new file is empty and
     has the default mode.  Someone who opens it right then can read what is written to it later.
     Keep a file with secrets in a directory that only you can enter.
