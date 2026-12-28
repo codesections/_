@@ -53,6 +53,8 @@ say retry -> $n { $n < 3 ?? die("no luck") !! "attempt $n worked" }, :delay(.01)
 
 ## Good to know
 
+  * `fail` and `return` written directly in the block leave the routine _around_ it, so nothing is
+    retried.  Use `die` there.  A `Failure` returned by a function that the block calls is retried.
   * If the block returns a lazy `Seq`, the `Seq`'s code runs only after `&retry` has returned, too
     late to be retried.  End such a block with `.eager`.
   * `&retry` waits with `sleep`, which blocks the current thread.
