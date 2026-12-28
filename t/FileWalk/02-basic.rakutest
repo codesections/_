@@ -1,6 +1,6 @@
 use _;
 use Test;
-plan 8;
+plan 9;
 
 my $root = $*TMPDIR.add("lowbar-walk-$*PID-{1e9.rand.Int}");
 .parent.mkdir && .spurt('x') for <b.txt a.md sub/c.txt sub/deep/d.txt sub.txt z/e.txt>.map({ $root.add: $_ });
@@ -33,6 +33,11 @@ subtest ":skip", {
     is-deeply found(:skip(*.basename eq 'sub'), :test(*.d)), <empty z>,        "… or listed";
     is-deeply found(:skip(/'.txt' $/)), ('a.md',),                             ":skip applies to files too" }
 
+subtest "A :test or :skip that would match no name", {
+    for \(:skip<sub>), \(:skip<sub z>), \(:skip(any <sub z>)), \(:test<a.md>) -> $options {
+        throws-like { find-files($root, |$options).^name }, Exception, message => /basename/,
+                    "$options.raku() is refused at once, with a hint" }}
+
 subtest "The start", {
     is-deeply find-files($root.Str).map(*.Str).List, find-files($root).map(*.Str).List, "A string is fine";
     { my $*CWD = $root;
@@ -40,7 +45,8 @@ subtest "The start", {
       is find-files('z').head.Str, 'z'.IO.add('e.txt').Str, "A relative start gives relative paths" }
     # .^name reads nothing, so it's the call itself that has to throw
     throws-like { find-files($root.add: 'missing').^name }, X::IO::Dir, "A missing start throws at once";
-    throws-like { find-files($root.add: 'a.md').^name },    X::IO::Dir, "… and so does a file" }
+    throws-like { find-files($root.add: 'a.md').^name },    X::IO::Dir, "… and so does a file",
+                message => /'not a directory'/ }
 
 subtest "Laziness", {
     my $tested = 0;

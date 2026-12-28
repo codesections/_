@@ -9,6 +9,8 @@ our sub find-files(IO() $dir = '.', Mu :$test = *.f, Mu :$skip = any() --> Seq) 
             walk($_) if .d && !.l }}   # .d is also true of a link to a directory
 
     # Checked here because the gather runs only when the Seq is read
-    $dir.d or die X::IO::Dir.new: :path($dir.absolute), :os-error('no such directory');
+    for :$test, :$skip { die "find-files: :{.key}({.value.raku}) matches no name, since each whole path is compared "
+                           ~ "with it.  Write :{.key}(*.basename eq …)" if .value ~~ Str|List }
+    $dir.d or die X::IO::Dir.new: :path($dir.absolute), :os-error($dir.e ?? 'not a directory' !! 'no such directory');
     gather walk($dir)
 }

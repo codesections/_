@@ -30,7 +30,9 @@ directory comes right after the directory itself.  The paths begin with the dire
 | `:skip` | nothing       | which paths to leave out; a directory is left out with everything below it |
 
 Each path is smartmatched against them, so they can be a block, a regex (which is matched against
-the whole path, not just the name) or a junction.  A `:test` of your own replaces the default one:
+the whole path, not just the name) or a junction.  A string or a list of strings is refused, since
+it would be compared with the whole path too: for names, write
+`:skip(*.basename eq any <.git target>)`.  A `:test` of your own replaces the default one:
 `/draft/` also finds directories, and `{ .f && /draft/ }` only files.
 
 A directory that doesn't match `:test` is still searched; only `:skip` keeps the walk out of it.
