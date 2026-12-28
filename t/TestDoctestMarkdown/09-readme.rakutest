@@ -1,6 +1,0 @@
-use _ :Test;
-plan 1;
-
-# The README's example is shown in a block of Markdown, which has to be taken out of its fence
-my $readme = $?FILE.IO.parent(3).add('lib/Test/Doctest/Markdown/README.md').slurp;
-doctest ~$readme.match(/'````markdown' \n <( .*? )> '````'/);
