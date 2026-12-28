@@ -81,6 +81,11 @@ the `README` file in its directory.
   * `Print::Dbg` - better print-line debugging than `.raku` or
     `dd`. [README](https://github.com/codesections/_/blob/main/lib/Print/Dbg/README.md); [src](https://github.com/codesections/_/blob/main/lib/Print/Dbg/Dbg.rakumod)
 
+  * `Proc::Output` - provides an `output-of` function that runs a command and returns its output, or throws if
+    the command fails.
+    [README](https://github.com/codesections/_/blob/main/lib/Proc/Output/README.md);
+    [src](https://github.com/codesections/_/blob/main/lib/Proc/Output/Output.rakumod)
+
   * `Self::Recursion` - provides `&_` as an alias for `&?ROUTINE` for anonymous self-recursion.
     [README](https://github.com/codesections/_/blob/main/lib/Self/Recursion/README.md); [src](https://github.com/codesections/_/blob/main/lib/Self/Recursion/Recursion.rakumod)
 

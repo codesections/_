@@ -4,6 +4,7 @@ need Print::Dbg:ver<0.0.3+>:auth<zef:codesections>;
 need Pattern::Match:ver<0.0.3+>:auth<zef:codesections>;
 need Control::Retry:ver<0.0.3+>:auth<zef:codesections>;
 need Function::Memoize:ver<0.0.3+>:auth<zef:codesections>;
+need Proc::Output:ver<0.0.3+>:auth<zef:codesections>;
 need Text::Align:ver<0.0.3+>:auth<zef:codesections>;
 need Text::Paragraphs:ver<0.0.3+>:auth<zef:codesections>;
 need Text::Suggest:ver<0.0.3+>:auth<zef:codesections>;
@@ -18,6 +19,7 @@ my constant @default-export-pairs = ('&term:<&_>'     => &Self::Recursion::term:
                                      '&choose'        => &Pattern::Match::choose,
                                      '&retry'         => &Control::Retry::retry,
                                      '&memoize'       => &Function::Memoize::memoize,
+                                     '&output-of'     => &Proc::Output::output-of,
                                      '&align-columns' => &Text::Align::align-columns,
                                      '&paragraphs'    => &Text::Paragraphs::paragraphs,
                                      '&did-you-mean'  => &Text::Suggest::did-you-mean,
