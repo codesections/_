@@ -61,10 +61,10 @@ class TestBlock {
 
 multi cached(Seq:D \seq) { seq.cache }   # so that a Seq is eqv to a List, as in Test's is-deeply
 multi cached(Mu    \obj) { obj }         # (multis leave a Junction alone; ~~ would look inside it)
-
 use MONKEY-TYPING;
 augment class Block {
     multi method is(&b: *% ())                             { TestBlock.new: :block(&b) }
     multi method is(&b: Mu \exp, *% ())    is test-assertion { &b.is.eq(exp) }
     multi method isn't(&b: *% ())                          { &b.is.not }
     multi method isn't(&b: Mu \exp, *% ()) is test-assertion { &b.is.not.eq(exp) }}
+BEGIN Block.^set_name: 'Block';   # since `augment` in a module renames it to Test::Fluent::Block on new Rakudos

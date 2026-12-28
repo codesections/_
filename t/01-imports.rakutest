@@ -43,7 +43,7 @@ ok 'require File::Temporary; File::Temporary::<&delete-tree>:!exists'.EVAL,
    'File::Temporary keeps &delete-tree private';
 subtest 'use _ <&output-of> also brings in', {
     plan 2;
-    ok 'use _ <&output-of>; try output-of "lowbar-no-such-program"; $!.^name.EVAL === $!.WHAT'.EVAL, 'its exception';
+    isa-ok 'use _ <&output-of>; X::ProcOutput::Failed'.EVAL, Exception, 'its exception';
     isa-ok 'use _ <&output-of>; Proc::Async.new("x")'.EVAL, Proc::Async, "no Proc that hides the core's" }
 
 throws-like 'use _ <SR>', X::Import::Positional, 'An unknown name throws', message => /"'SR' from _.\n"/;

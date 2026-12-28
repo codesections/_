@@ -1,6 +1,6 @@
 use _ :Test;
 
-plan 89;
+plan 90;
 
 #| .is.not.like passes with regex
 { 5 + 11 }.is.not.like(/18/);
@@ -137,3 +137,5 @@ my $chain = { ++$runs }.is;
 $chain.cmp('==', 1);
 #| An assertion runs the block once
 { $runs }.is(1);
+#| Augmenting Block does not rename it
+{ Block.^name }.is('Block');

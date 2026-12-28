@@ -1,8 +1,7 @@
 unit module File::Temporary;
 
-# `our`, since the sub that `_` exports and this END don't see the same `my` variables on Rakudos before 2026
-our %inodes;            # of the directories whose blocks are running, by path: after `exit`, END removes these
-our $lock = Lock.new;   # for %inodes, since the blocks may run in several threads
+my %inodes;            # of the directories whose blocks are running, by path: after `exit`, END removes these
+my $lock = Lock.new;    # for %inodes, since the blocks may run in several threads
 # (A block in another thread is still running then: if it adds a file meanwhile, its directory can't be removed)
 END { discard($_, :note) for $lock.protect({ %inodes.keys.eager }) }
 
