@@ -8,7 +8,8 @@ END { discard($_, :note) for $lock.protect({ %inodes.keys.eager }) }
 
 #| Calls &block with a new, empty directory that belongs to this user alone, and returns what the block returns.
 #| The directory goes when the block ends, with all that is in it, however the block ends
-our sub with-tempdir(&block, Str:D :$prefix where /^ <[\w.-]>* $/ = ‘tmp-’, IO() :$in = $*TMPDIR) is export {
+our sub with-tempdir(&block, Str:D :$prefix = ‘tmp-’, IO() :$in = $*TMPDIR) is export {
+    $prefix ~~ /^ <[\w.-]>* $/ or die “with-tempdir: :prefix($prefix.raku()) has more than letters, digits, _, . and -”;
     # Absolute, since the block may change $*CWD.  (.self throws what would otherwise be a quiet Failure)
     my $dir = $in.absolute.IO.add($prefix ~ (‘a’..‘z’, 0..9).flat.roll(16).join);
     LEAVE discard($_, :note) with $dir;   # after a `return` or a `last`; in any other case there is nothing left to do
@@ -31,13 +32,13 @@ our sub with-tempdir(&block, Str:D :$prefix where /^ <[\w.-]>* $/ = ‘tmp-’, 
 
 #| Removes a directory that with-tempdir made, if its path still leads to a directory with its inode number.  (One
 #| that the block made there after removing the first can have that number, and goes too: ext4 reuses it at once.)
-#| This happens once for each directory.  What goes wrong is thrown, or with :note is only printed to STDERR
+#| What goes wrong is thrown, or with :note is only printed to STDERR
 sub discard(IO() $dir, :$note) {
     CATCH { default { $note ?? note(“with-tempdir left $dir behind: {.message}”) !! .rethrow } }
-    with $lock.protect({ %inodes{~$dir}:delete }) -> $inode {
-        if $dir.e || $dir.l {             # if not, the block has removed it or renamed it
-            !$dir.l && $dir.d && $dir.inode == $inode or die “$dir is no longer the directory that with-tempdir made”;
-            delete-tree($dir) }}
+    my $inode = $lock.protect({ %inodes{~$dir}:delete }) // return;   # it was never made, or is discarded already
+    $dir.e || $dir.l                                     or return;   # the block has removed it or renamed it
+    !$dir.l && $dir.d && $dir.inode == $inode or die “$dir is no longer the directory that with-tempdir made”;
+    delete-tree($dir)
 }
 
 #| Removes $_ and, if it is a directory, all that is in it.  A link is removed and never followed
