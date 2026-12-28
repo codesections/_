@@ -11,9 +11,14 @@ END { sub remove($_) { if .d && !.l { .dir.map(&remove).eager; .rmdir } else { .
 #| The paths found, relative to the root and with / on every platform
 sub found(|c) { find-files($root, |c).map({ .relative($root).subst('\\', '/', :g) }).List }
 
-#| Makes a link in the root, or skips $count tests where that's not possible
+#| Makes a link in the root, or skips $count tests where that's not possible.  (On Windows, a link to a
+#| directory is a junction, because the symbolic link that Rakudo makes there can't be followed)
 sub link-or-skip($name, :$to!, :$count!) {
-    (try $root.add($to).symlink($root.add: $name)) || !skip("cannot make a symbolic link here", $count) }
+    my ($target, $link) = ($to, $name).map: { $root.add: $_ };
+    my $made = $*DISTRO.is-win && $target.d
+               ?? run(<cmd /c mklink /J>, $link.Str, $target.resolve.Str, :out, :err).so
+               !! try $target.symlink($link).so;
+    $made || !skip("cannot make a link here", $count) }
 
 subtest "What is found", {
     is-deeply found(), <a.md b.txt sub/c.txt sub/deep/d.txt sub.txt z/e.txt>,
@@ -56,7 +61,7 @@ subtest "Changes while the Seq is read", {
 subtest "Links to directories", {
     plan 3;
     if link-or-skip 'loop', :to<.>, :count(3) {
-        LEAVE $root.add('loop').unlink;
+        LEAVE { .unlink or .rmdir given $root.add('loop') }
         is-deeply found(), <a.md b.txt sub/c.txt sub/deep/d.txt sub.txt z/e.txt>, "A link isn't entered";
         is-deeply found(:test(*.l)), ('loop',),                                   "… but :test sees it";
         is find-files($root.add: 'loop').elems, 6,                                "A start that is a link is entered" }}

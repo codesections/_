@@ -72,7 +72,7 @@ subtest “Links”, {
         $link.symlink($second);
         ‘target’.IO.symlink($relative, :!absolute);
         $upward.parent.mkdir;
-        ‘../target’.IO.symlink($upward, :!absolute);
+        $*SPEC.catfile(‘..’, ‘target’).IO.symlink($upward, :!absolute);   # (Windows can't follow a link with /)
         for $link, $second, $relative, $upward -> $via {
             spurt-atomically $via, “through $via.basename()”;
             is $target.slurp, “through $via.basename()”, “Writing to the link ‘$via.basename()’ replaces its target”;
@@ -80,9 +80,11 @@ subtest “Links”, {
 
         my $real = $dir.add(‘real’).mkdir;
         $real.symlink($dir.add(‘to-directory’));
-        spurt-atomically $dir.add(‘to-directory/file’), ‘in a linked directory’;
-        is $real.add(‘file’).slurp, ‘in a linked directory’, “A link to the directory is followed too”;
-        ok $dir.add(‘to-directory’).l,                       “… and stays”;
+        if $dir.add(‘to-directory’).d {
+            spurt-atomically $dir.add(‘to-directory/file’), ‘in a linked directory’;
+            is $real.add(‘file’).slurp, ‘in a linked directory’, “A link to the directory is followed too”;
+            ok $dir.add(‘to-directory’).l,                       “… and stays”; }
+        else { skip ‘Rakudo makes no link to a directory that can be followed here’, 2 }
 
         my @before = names $dir;
         $dir.add(‘missing’).symlink($dir.add(‘to-nothing’));

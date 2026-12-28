@@ -108,6 +108,16 @@ subtest “Links are removed and not followed”, {
         is-intact $precious, “… and what the links led to is still there” }
     else { skip $no-links, 2 }
 
+    if $*DISTRO.is-win {   # a junction is the link to a directory that programs on Windows make
+        my $made;
+        with-tempdir { $dir  = $_;
+                       $made = run(<cmd /c mklink /J>, .add(‘junction’).Str, $precious.Str, :out, :err).so
+                               && .add(‘junction/file’).slurp eq ‘kept’ };
+        ok $made,            “A junction to a directory was made and could be followed”;
+        nok $dir.e,          “A directory with a junction is removed”;
+        is-intact $precious, “… and what the junction led to is still there” }
+    else { skip ‘only Windows has junctions’, 3 }
+
     if try { so $precious.add(‘file’).link($world.add(‘link-probe-2’)) } {
         with-tempdir { $precious.add(‘file’).link(.add(‘hard-link’)) }, :in($world);
         is-intact $precious, “A file that has another name inside the directory keeps its contents” }
@@ -164,7 +174,7 @@ subtest “Something else is where the directory was”, {
         my %got = replaced &put-there;
         like %got<error>.?message, /‘no longer the directory’/, “$what: &with-tempdir throws”;
         is %got<noted>.elems, 0,                               “… and prints nothing”;
-        ok %got<dir>.e,                                        “… and leaves it there”;
+        ok %got<dir>.e || %got<dir>.l,                         “… and leaves it there”;
         is %got<dir>.add(‘sub/file’).slurp, ‘kept’,            “… with what is in it” if $what eq ‘another directory’;
         ok %got<dir>.l && %got<moved>.d,                       “… still a link” if $what.starts-with(‘a link’) }
     is-intact $precious, “What the link led to is still there”;

@@ -69,5 +69,5 @@ say $file.slurp(:bin); # OUTPUT: «Buf[uint8]:0x<5A 6F EB 0A>»
     has the default mode.  Someone who opens it right then can read what is written to it later.
     Keep a file with secrets in a directory that only you can enter.
   * **On Windows**, a file can't be replaced while another program has it open (then
-    `&spurt-atomically` throws, and [`retry`](../../Control/Retry/README.md) can help), and Windows
+    `&spurt-atomically` throws, and [`retry`](https://github.com/codesections/_/blob/main/lib/Control/Retry/README.md) can help), and Windows
     doesn't promise that a rename is one step in every case.

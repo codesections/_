@@ -1,5 +1,5 @@
 use Test;
-plan 37;
+plan 38;
 
 #| What &doctest reports about these code blocks, each given without its fence
 sub report(*@blocks) {
@@ -42,6 +42,7 @@ is-deeply report(‘print 5 # OUTPUT: «»’, “print ''; # OUTPUT: «»\nsay 
                  “say 1; # OUTPUT: «1»\nsay 5; # OUTPUT: «»\n# OUTPUT: «»\nsay 2; # OUTPUT: «2»”),
           (‘not ok’, ‘ok’, ‘not ok’, ‘not ok’), ‘An empty OUTPUT means that nothing is printed there’;
 is-deeply report(‘say 5 # OUTPUT: 6’, “say 5 # OUTPUT: «6”), (‘not ok’, ‘not ok’), ‘An OUTPUT without «…» is not ignored’;
+is-deeply report(‘print “1\r\n2\r\n3\r\n” # OUTPUT: «1␤2␤3»’), (‘ok’,), ‘Lines can end as on Windows’;
 is-deeply report(‘$*OUT.write: Blob.new(255, 10)’, ‘say 1’), (‘ok’, ‘ok’), ‘A block can print what is not UTF-8’;
 is-deeply report(“# hi\nuse v6.e.PREVIEW;\nsay \$*RAKU.version # OUTPUT: «v6.e»”), (‘ok’,),
           ‘A language version can come after a comment’;

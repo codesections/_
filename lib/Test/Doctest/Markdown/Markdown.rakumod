@@ -55,7 +55,8 @@ sub ran(Str $code, Str :$hidden = ‘’) {
     my @lib     = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map({ “-I{.prefix}” });
     my $end     = “[end of block {(^10¹⁵).pick}]”;
     my $proc    = run $*EXECUTABLE, |@lib, ‘-e’, $version ~ “\@*ARGS[0].EVAL; print '$end'”, $program,
-                      :merge, :enc<utf8-c8>;
-    my $printed = $proc.out.slurp(:close);
+                      :merge, :bin;
+    my $bytes   = $proc.out.slurp(:close);
+    my $printed = (try $bytes.decode) // $bytes.decode(‘utf8-c8’);   # (which can split the \r\n of Windows in two)
     %(:printed($printed.subst($end, ‘’)), :finished($printed.contains($end)), :status($proc.exitcode || $proc.signal))
 }
