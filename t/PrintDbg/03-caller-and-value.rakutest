@@ -23,6 +23,7 @@ subtest 'Reports the file and line of the caller', {
         'method form'              => ($?LINE, { $x.&dbg }),
         'method form with args'    => ($?LINE, { $x.&dbg(2) }),
         'several args'             => ($?LINE, { dbg($x, 2) }),
+        'a named argument'         => ($?LINE, { dbg(:$x) }),
         'no args'                  => ($?LINE, { dbg() }),
         'a for modifier'           => ($?LINE, { dbg($_) for 1..2 }),
         'a method with for'        => ($?LINE, { .&dbg for 1..2 }),
@@ -56,9 +57,13 @@ subtest 'Names variables, and only variables', {
     body(printed { dbg(@a) }).&is:           'Array @a = [1, 2]',     'Array';
     body(printed { dbg(%h) }).&is:           'Hash %h = {:a(1)}',     'Hash';
     body(printed { dbg($ = 1) }).&is:        'Int $ = 1',             'Anonymous scalar';
+    body(printed { dbg(my %) }).&is:         'Hash % = {}',           'Anonymous hash';
     body(printed { dbg($ = 1, 5) }).&is:     '(Int $=1, 5)',          'Anonymous scalar in a list';
     body(printed { dbg([1, 2]) }).&is:       '[1, 2]',                'An array without a name';
     body(printed { dbg() }).&is:             '()',                    'No arguments';
+    body(printed { dbg(Array) }).&is:        'Array',                 'The type object of a container';
+    body(printed { dbg(a => 1) }).&is:       ':a(1)',                 'A pair, which Raku passes as a named argument';
+    body(printed { dbg($i, :$i) }).&is:      '(42, :i(42))',          'A value and a pair';
     body(printed { dbg(Nil) }).&is:          'Nil',                   'Nil';
     body(printed { dbg(Named.new(:name<Bob>)) }).&is:
                                              'Named.new(name => "Bob")', q[An object's own name];
@@ -86,6 +91,8 @@ subtest 'Returns its argument unchanged', {
     printed { ok dbg(Int) === Int,                             'A type object' };
     printed { ok dbg(Mu) =:= Mu,                               'Mu' };
     printed { ok dbg(Nil) =:= Nil,                             'Nil' };
+    printed { ok dbg(Empty) =:= Empty,                         'Empty' };
+    printed { is-deeply dbg(a => 1), (a => 1),                 'A pair' };
     printed { is-deeply dbg(), (),                             'No arguments give an empty list' };
 }
 
