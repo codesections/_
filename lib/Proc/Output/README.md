@@ -23,7 +23,7 @@ commands print at the end; use `.chomp` to drop that, or `.lines` to get a list 
 
 ## When the command fails
 
-`&output-of` throws a `Proc::Output::Failed` if the command can't be started, exits with a code other
+`&output-of` throws an `X::ProcOutput::Failed` if the command can't be started, exits with a code other
 than 0 or is killed by a signal.  Its message shows the command and what that wrote to STDERR:
 
 ```raku
@@ -35,7 +35,7 @@ say $!.message.lines.tail; # OUTPUT: «    disk on fire»
 say $!.exitcode;           # OUTPUT: «3»
 
 { output-of 'no-such-program', '--version';
-  CATCH { when Proc::Output::Failed { say .message.lines.head }}}
+  CATCH { when X::ProcOutput::Failed { say .message.lines.head }}}
 # OUTPUT: «The command `no-such-program --version` couldn't be started:»
 ```
 
@@ -44,11 +44,12 @@ say $!.exitcode;           # OUTPUT: «3»
 | `.command`  | the program and its arguments                                                      |
 | `.exitcode` | the exit code: `-1` if the command couldn't be started, `0` if a signal killed it  |
 | `.signal`   | the number of the signal that killed it, or `0`                                    |
+| `.out`      | what it wrote to STDOUT before it failed                                           |
 | `.err`      | what it wrote to STDERR or, if it couldn't be started, the system's reason         |
 
 If the command succeeds, what it wrote to STDERR is dropped.  Calling `&output-of` without a command
-is an error too, and so is an argument with a NUL character (`"\0"`) in it, which no operating system
-can pass on; but neither is a `Proc::Output::Failed`.
+is an error too, and so is an argument that's undefined or that has a NUL character (`"\0"`) in it
+(no operating system can pass that on); but none of these is an `X::ProcOutput::Failed`.
 
 ## Options
 
@@ -84,4 +85,3 @@ The command doesn't have to read its `:in`.
   * There's no time limit.  If the command starts another program that keeps running and shares its
     output, `&output-of` waits for that program too.
   * The message shows every argument, so be careful with passwords.
-  * If the `:cwd` doesn't exist, the reason in the message can look as if the program didn't.

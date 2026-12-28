@@ -1,12 +1,14 @@
 unit module Function::Memoize;
 
-our sub memoize(&fn, Real :$max-size where { $_ ≥ 1 and $_ ~~ Int | ∞ } = ∞) is export {
+my subset PositiveIntOrInf of Real where { $_ ≥ 1 and $_ ~~ Int | ∞ }
+
+our sub memoize(&fn, PositiveIntOrInf :$max-size = ∞) is export {
     my %cache;   # key => (the objects that the key identifies => result)
     my @oldest-first;
     my $lock = Lock.new;
 
     sub (|args) {
-        my $key = key((args.list, args.hash), :seen(my @objects));
+        my $key = key((args.list, args.hash), :keep-alive(my @objects));
         with $lock.protect({ %cache{$key} }) { return .value }
 
         # The lock is not held here, so &fn can recurse, wait for other threads, or be slow
@@ -29,19 +31,22 @@ sub reusable(Mu \result) {
 
 # Containers are identified by type, current contents and added attributes; anything else by .WHICH,
 # which includes the type.
-# An object's .WHICH can be reused once the object is garbage collected, so @seen keeps each one alive.
-sub key(Mu \arg, :@seen! --> Str) {
+# An object's .WHICH can be reused once the object is garbage collected, so @keep-alive collects each one.
+sub key(Mu \arg, :@keep-alive! --> Str) {
+    my &part  = { key($_, :@keep-alive) }
     my @parts = do given arg {
         # First, since any([1], [2]) ~~ List:D.  .THREAD makes a Junction of keys
-        when Junction:D             { .THREAD({ key($_, :@seen) }).raku }
-        when Pair:D                 { (.key, .value).map: { key($_, :@seen) } }
-        when Map:D | QuantHash:D    { .pairs.map({ key($_, :@seen) }).sort }
-        when List:D | array:D | Buf:D { .elems, .?shape.raku, |.map({ key($_, :@seen) }) }
-        default                     { @seen.push(arg<>); return arg.WHICH.Str }};
+        when Junction:D               { .THREAD(&part).raku }
+        when Pair:D                   { .kv.map(&part) }
+        when Map:D | QuantHash:D      { .pairs.map(&part).sort }
+        when List:D | array:D | Buf:D {
+            die X::Cannot::Lazy.new(:action('memoize a call with')) if .is-lazy;
+            .elems, .?shape.raku, |.map(&part) }   # .elems shows where the added attributes begin
+        # Type objects end here too; for some, such as Int:D, even .^does would die
+        default                       { @keep-alive.push(arg<>); return arg.WHICH.Str }};
 
     # The attributes that a subclass or a mixin adds to a core container
-    @parts.append: arg.^attributes.grep({ !(.package =:= CORE::{.package.^name}) })
-                                  .map({ key(.get_value(arg), :@seen) });
+    @parts.append: arg.^attributes.grep({ !(.package =:= CORE::{.package.^name}) }).map({ part .get_value(arg) });
 
     # `f([1, 2])` and `f($[1, 2])` differ for a slurpy &f.  The lengths keep ("a", "b") and ("a,b",) apart
     ((arg.VAR.^name if arg.^does(Iterable)), arg.WHAT.WHICH.Str, |@parts).map({ "{.chars}:$_" }).join

@@ -1,10 +1,13 @@
 unit module Control::Retry;
 
-our sub retry(&block, Real :$attempts  where { $_ ≥ 1 and $_ ~~ Int | ∞ } = 3,
-                      Real :$delay     where * ≥ 0 = 1,   # seconds
-                      Real :$backoff   where 0 ≤ * < ∞ = 2,   # (0 × ∞ is NaN)
-                      Real :$max-delay where * ≥ 0 = ∞,
-                      Mu   :$on = Exception) is export {
+my subset PositiveIntOrInf of Real where { $_ ≥ 1 and $_ ~~ Int | ∞ }
+my subset NonNegative      of Real where * ≥ 0;
+
+our sub retry(&block, PositiveIntOrInf :$attempts  = 3,
+                      NonNegative      :$delay     = 1,   # seconds
+                      NonNegative      :$backoff where * < ∞ = 2,   # (0 × ∞ is NaN)
+                      NonNegative      :$max-delay = ∞,
+                      Mu               :$on        = Exception) is export {
     # This recurses because a loop here would catch any `next` or `last` that &block meant for its caller's loop
     sub attempt($n, $wait) {
         { CATCH { default { .rethrow if $n ≥ $attempts or $_ !~~ $on }}

@@ -84,7 +84,11 @@ subtest "Control flow in the block", {
 
 subtest "Invalid settings", {
     for \(:0attempts), \(:attempts(-1)), \(:attempts(1.5)), \(:attempts(NaN)), \(:delay(-1)), \(:backoff(-1)), \(:backoff(∞)),
-        \(:max-delay(-1)), \(:atempts(2)) -> $options {
+        \(:max-delay(-1)) -> $options {
         my $ran = False;
-        dies-ok { retry { $ran = True }, |$options }, "$options.raku() is an error";
-        nok $ran,                                     "… and the block doesn't run" }}
+        throws-like { retry { $ran = True }, |$options }, X::TypeCheck::Binding::Parameter,
+                    "$options.raku() is an error";
+        nok $ran,                                     "… and the block doesn't run" }
+    throws-like { retry { 1 }, :0attempts }, Exception, message => /PositiveIntOrInf/,
+                "The message says what is allowed";
+    dies-ok { retry { 1 }, :2atempts }, "A misspelt option is an error" }
