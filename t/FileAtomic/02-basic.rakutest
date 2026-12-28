@@ -59,7 +59,7 @@ subtest-in-dir “The contents of a private file”, -> $dir {
         my $contents = Blob.allocate(5_000_000, 1);   # so large that the loop below sees the new file while it grows
         my $writer   = start { spurt-atomically $dir.add(‘file’), $contents for ^20 };
         my %modes;
-        until $writer { for $dir.dir { try %modes{.mode}++ if .s }}
+        repeat { for $dir.dir { try %modes{.mode}++ if .s }} until $writer;
         await $writer;
         is-deeply %modes.keys.List, (‘0600’,), “No file that holds any of them was ever open to others” }}
 
@@ -139,7 +139,7 @@ subtest-in-dir “Failures leave everything as it was”, -> $dir {
     $dir.chmod(0o755);
 
     my $pipe = $dir.add(‘pipe’);
-    if (try so run ‘mkfifo’, ~$pipe, :!err) {
+    if !$*DISTRO.is-win && (try so run ‘mkfifo’, ~$pipe, :!err) {
         throws-like { spurt-atomically $pipe, ‘x’ }, Exception, message => /‘a pipe’/, “A named pipe is refused”;
         nok $pipe.f,                                                                   “… and is a pipe still” }
     else { skip ‘this system makes no named pipes for us’ }}
