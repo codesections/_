@@ -18,8 +18,8 @@ The command is a program and its arguments, as separate values or as a list.  Th
 spaces, quotes, `*` and `$` in an argument have no special meaning.  (It also means that something
 that's part of a shell, like `dir` on Windows, isn't a command that `&output-of` can run.)
 
-The output is returned exactly as the command wrote it, including the newline that most commands
-print at the end; use `.chomp` to drop that, or `.lines` to get a list of lines.
+The output is returned with every newline that the command wrote, including the one that most
+commands print at the end; use `.chomp` to drop that, or `.lines` to get a list of lines.
 
 ## When the command fails
 
@@ -47,14 +47,15 @@ say $!.exitcode;           # OUTPUT: «3»
 | `.err`      | what it wrote to STDERR or, if it couldn't be started, the system's reason         |
 
 If the command succeeds, what it wrote to STDERR is dropped.  Calling `&output-of` without a command
-is an error too, but not a `Proc::Output::Failed`.
+is an error too, and so is an argument with a NUL character (`"\0"`) in it, which no operating system
+can pass on; but neither is a `Proc::Output::Failed`.
 
 ## Options
 
 | Option | Default | Meaning                                                              |
 |--------|---------|----------------------------------------------------------------------|
 | `:in`  |         | text for the command's STDIN; without it, the command shares yours   |
-| `:cwd` | `$*CWD` | the directory to run the command in                                  |
+| `:cwd` | `$*CWD` | the directory to run the command in; a relative one is in `$*CWD`    |
 | `:env` | `%*ENV` | the command's _whole_ environment; add to `%*ENV` to keep the rest   |
 
 ```raku
@@ -73,6 +74,9 @@ The command doesn't have to read its `:in`.
     [`utf8-c8`](https://docs.raku.org/language/unicode#UTF8-C8) instead, which turns each invalid byte
     into a few odd characters.  `.encode('utf8-c8')` then gives you the original bytes, and so does
     passing the output to another command's `:in`.  `.err` works in the same way.
+  * As in any `Str`, a letter followed by a separate accent becomes one character (in Unicode's terms,
+    text is normalized to NFC), so its bytes can change.  A file whose name has such an accent, as is
+    common on macOS, may not be found if you pass its name from one command's output to another.
   * A byte order mark at the start of the output is dropped.
   * All the output is kept in memory, and you get it only when the command has ended.  For a command
     that prints without end, or to see its output as it comes, use

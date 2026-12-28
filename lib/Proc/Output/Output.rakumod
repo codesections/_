@@ -14,18 +14,20 @@ class Failed is Exception {
                                   ~ ($!err.trim      ?? ":\n" ~ $!err.trim-trailing.indent(4) !! '') }
 }
 
-our sub output-of(*@command, Str() :$in, :$cwd = $*CWD, :%env = %*ENV --> Str) is export {
+our sub output-of(*@command, Str() :$in, IO() :$cwd = $*CWD, :%env = %*ENV --> Str) is export {
     die "output-of needs a command to run" unless @command;
     my Str @words = @command.map(*.Str);
+    die "output-of can't pass on an argument that has a NUL character in it" if @words.first(*.contains("\0")).defined;
     my $proc      = Proc::Async.new: @words, :w($in.defined);
     my ($out, $err, $exitcode, $signal) = Buf.new, Buf.new;
 
-    { my %*ENV := %env;   # because .start replaces an empty :ENV with %*ENV
-      CATCH { default { die Failed.new: :command(@words), :exitcode(-1), :signal(0), :err(.message) }}
+    { CATCH { default { die Failed.new: :command(@words), :exitcode(-1), :signal(0), :err(.message) }}
       react { whenever $proc.stdout(:bin) { $out.append: $_ }
               whenever $proc.stderr(:bin) { $err.append: $_ }
               # (If this block's value were the Proc, some Rakudos would sink it, and a failed one would hang the react)
-              whenever $proc.start(:$cwd, :ENV(%env)) { ($exitcode, $signal) = .exitcode, .signal }
+              # (.start replaces a false :ENV, such as an empty one, with %*ENV; and it ignores changes to $*CWD)
+              whenever $proc.start(:cwd($cwd.absolute), :ENV(%env but True)) {
+                  ($exitcode, $signal) = .exitcode, .signal }
               # Nothing waits for this, and its errors are ignored, because a command needn't read all of its input
               $proc.ready.then({ .result;
                                  try await $proc.write: $in.encode('utf8-c8');

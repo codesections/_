@@ -40,6 +40,7 @@ subtest "The command", {
     is raku-output('print @*ARGS.raku', 1, 'a'.IO), ['1', 'a'].raku, "Arguments are converted to Str";
     my @command = $*EXECUTABLE, '-e', 'print 42';
     is output-of(@command), '42', "The command can be an array";
+    throws-like { raku-output 'print 1', "a\0b" }, Exception, "A NUL character is an error", message => /NUL/;
     throws-like { output-of }, Exception, "No command is an error", message => /command/;
     my @none;
     throws-like { output-of @none, :in<x> }, Exception, "… and so is an empty array", message => /command/ }
@@ -58,6 +59,9 @@ subtest ":cwd and :env", {
     is raku-output($ls, :cwd($*TMPDIR)), 'False', "… and matters";
     { my $*CWD = $dir;
       is raku-output($ls), 'True', "It's \$*CWD by default" }
+    { my $*CWD = $dir.parent;
+      is raku-output($ls, :cwd($dir.basename)),    'True', "A relative :cwd starts from \$*CWD";
+      is raku-output($ls, :cwd($dir.basename.IO)), 'True', "… also as an IO::Path" }
 
     my $env = 'print %*ENV<LOWBAR_A LOWBAR_B>.map({ $_ // "-" })';
     is raku-output($env, :env(%(|%*ENV, LOWBAR_A => 'x'))), 'x -', ":env sets the environment";
@@ -67,7 +71,12 @@ subtest ":cwd and :env", {
     { my %*ENV = %with-b;
       is raku-output($env, :env(%(%with-b.grep(*.key ne 'LOWBAR_B')))), '- -', "Nothing is added to :env";
       if $*DISTRO.is-win { skip "A program may need some of its environment to start on Windows" }
-      else               { is raku-output($env, :env(%())), '- -', "… not even to an empty one" }}}
+      else               { is raku-output($env, :env(%())), '- -', "… not even to an empty one" }}
+
+    unless $*DISTRO.is-win {
+        %*ENV<LOWBAR_A> = 'secret';   # in the program's own %*ENV, which is what another thread would fall back to
+        is (await start { raku-output $env, :env(%()) }), '- -', "… in another thread either";
+        %*ENV<LOWBAR_A>:delete }}
 
 subtest "Failure", {
     given error { raku-output 'print "out"; $*ERR.print("went wrong\n"); exit 3', 'a b' } {
