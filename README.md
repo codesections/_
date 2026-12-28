@@ -71,6 +71,11 @@ the `README` file in its directory.
     [README](https://github.com/codesections/_/blob/main/lib/Control/Retry/README.md);
     [src](https://github.com/codesections/_/blob/main/lib/Control/Retry/Retry.rakumod)
 
+  * `File::Temporary` - provides a `with-tempdir` function that gives a block a new, private directory and removes
+    it (with all that's in it) when the block ends.
+    [README](https://github.com/codesections/_/blob/main/lib/File/Temporary/README.md);
+    [src](https://github.com/codesections/_/blob/main/lib/File/Temporary/Temporary.rakumod)
+
   * `Function::Memoize` - provides a `memoize` function that remembers the results of a slow function.
     [README](https://github.com/codesections/_/blob/main/lib/Function/Memoize/README.md);
     [src](https://github.com/codesections/_/blob/main/lib/Function/Memoize/Memoize.rakumod)
