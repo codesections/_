@@ -53,8 +53,8 @@ say wrap-words($text, :length(14), :reflow-all);
 # OUTPUT: «Things to do:␤* buy milk and␤eggs * sleep»
 ```
 
-In the default mode, wrapped lines get the indentation of the paragraph's second line.  A list item
-that was all on one line has no second line, so the rest of it ends up under its bullet.
+In the default mode, wrapped lines are indented like the paragraph's second line.  If it has only one
+line, they are indented like that one, so the rest of a one-line list item ends up under its bullet.
 
 ## Options
 

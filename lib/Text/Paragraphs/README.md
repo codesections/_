@@ -73,7 +73,8 @@ an optional `:close`).  Unlike `lines`, it reads a file all at once.
 
 By default, the whitespace between paragraphs is removed, and so is the indentation of a first line
 (but not that of a list item, which shows how deep the item is).  With `:!chomp`, everything is
-kept, so joining the paragraphs gives back the original text:
+kept, so joining the paragraphs gives back the original text.  (A file's `\r\n` line endings become
+`\n`, as with `slurp`.)
 
 <!-- doctest hidden => 'use _;' -->
 ```raku
@@ -87,8 +88,8 @@ say paragraphs($text, :!chomp).join eq $text; # OUTPUT: «True»
 
 `&paragraphs` only looks at how lines begin, so it can guess wrong:
 
-  * Any line that begins with `-`, `+`, `*` or a number like `12.` starts a list item, even if it is
-    prose that happens to continue with `-5 degrees`.
+  * Any line that begins with `-`, `+`, `*` or a number of one or two digits and a `.` starts a list
+    item, even if it is prose that happens to continue with `-5 degrees`.
   * Text directly after an unindented list becomes part of the last item, unless there is a blank
     line between them.
   * An indented block, such as code, is split up: each line that is indented at least as far as the

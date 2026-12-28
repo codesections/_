@@ -30,7 +30,8 @@ say did-you-mean 'fetch', <stash push status>; # OUTPUT: «()␤»
 ## What is close?
 
 By default, a candidate is close if it is within about one edit for every three characters of the
-word.  An edit inserts, deletes, or replaces one character, or swaps two neighboring ones (this is the
+word.  An edit inserts, deletes, or replaces one character, or swaps two neighboring ones (this is a
+simple form of the
 [Damerau–Levenshtein distance](https://en.wikipedia.org/wiki/Damerau–Levenshtein_distance)).
 Differences in case are ignored.
 

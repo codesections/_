@@ -8,7 +8,8 @@ use _ <&align-columns>;
 
 my %options = '--help' => 'Print this message', '--length' => 'Maximum width of a line';
 say align-columns %options.sort.map(*.kv), :gap(2);
-# OUTPUT: «--help    Print this message␤--length  Maximum width of a line␤»
+# OUTPUT: «--help    Print this message␤»
+# OUTPUT: «--length  Maximum width of a line␤»
 ```
 
 `&align-columns` takes a list of rows, each of which is a list of cells, and returns a `Str`.  It
