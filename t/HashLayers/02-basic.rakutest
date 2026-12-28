@@ -50,4 +50,7 @@ subtest "Wrong arguments", {
     throws-like { merge-hashes %a, 'x' }, X::AdHoc, message => /'argument 2 is of type Str'/;
     sub load { fail 'no such file' }
     throws-like { merge-hashes %a, load() }, X::AdHoc, message => 'no such file', "A Failure keeps its own error";
+    my $tested = load;
+    nok $tested.defined, "A Failure that the caller has tested";
+    throws-like { merge-hashes %a, $tested }, X::AdHoc, message => 'no such file', "… keeps it too";
     dies-ok { merge-hashes |%a }, "A hash slipped into named arguments" }

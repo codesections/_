@@ -2,7 +2,7 @@ unit module Hash::Layers;
 
 # The ** keeps each hash whole: a single * would flatten %a into its pairs
 our sub merge-hashes(**@hashes --> Hash) is export {
-    .self for @hashes.grep(Failure:D);   # throws the error in the Failure
+    for @hashes.grep(Failure:D) { .so; .exception.throw }   # .so marks it as handled
     with @hashes.first(* !~~ Map:D, :k) {
         die "merge-hashes takes only hashes, but argument {$_ + 1} is of type @hashes[$_].^name()" }
 
