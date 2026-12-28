@@ -31,9 +31,9 @@ array or hash that a memoized function returned.
 
   * Types count: `1`, `"1"`, `1.0` and `<1>` are four different arguments.
   * Named arguments count, but their order doesn't.
-  * Arrays, lists, hashes, sets, pairs and `Buf`s are compared by type and by their contents _at the
-    time of the call_, at any depth.  So after you `push` to an array, it's a new argument.  The order
-    of a hash's keys is ignored.  Attributes that a subclass or a mixin adds to one of them count too:
+  * Arrays, lists, hashes, sets, pairs, `Buf`s and junctions are compared by type and by their
+    contents _at the time of the call_, at any depth.  So after you `push` to an array, it's a new
+    argument.  The order of a hash's keys is ignored.  Attributes that a subclass or a mixin adds to one of them count too:
     `[1, 2] but Unit('m')` isn't `[1, 2] but Unit('km')`.
   * An array in a `$` variable is different from one in an `@` variable, since a function with a
     slurpy parameter can tell them apart.

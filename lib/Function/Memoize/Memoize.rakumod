@@ -32,6 +32,8 @@ sub reusable(Mu \result) {
 # An object's .WHICH can be reused once the object is garbage collected, so @seen keeps each one alive.
 sub key(Mu \arg, :@seen! --> Str) {
     my @parts = do given arg {
+        # First, since any([1], [2]) ~~ List:D.  This block runs for each value, and makes a Junction of keys
+        when Junction:D             { return (-> Any \value { key(value, :@seen) })(arg).raku }
         when Pair:D                 { (.key, .value).map: { key($_, :@seen) } }
         when Map:D | QuantHash:D    { .pairs.map({ key($_, :@seen) }).sort }
         when List:D | array:D | Buf:D { .elems, .?shape.raku, |.map({ key($_, :@seen) }) }
