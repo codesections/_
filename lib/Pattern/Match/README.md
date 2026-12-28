@@ -135,9 +135,9 @@ say describe (500, '');          # OUTPUT: «Unexpected status: 500␤»
 but `-> @list` does not; to match a list as a whole, use `-> *@list`.  A `Pair` (even one in a list)
 or a hash supplies named arguments, and any other single value is one positional argument.
 
-Named arguments follow the same rules as in any other call. `-> :$a` doesn't match `{a => 1, b =>
-2}`, because nothing accepts `b`; add `*%` to allow other keys. And because named parameters are
-optional, `-> :$a` does match an empty hash; write `:$a!` to require one.
+Named arguments follow the same rules as in any other call.  `-> :$a` doesn't match
+`{a => 1, b => 2}`, because nothing accepts `b`; add `*%` to allow other keys.  And because named
+parameters are optional, `-> :$a` does match an empty hash; write `:$a!` to require one.
 
 If a `where` clause or a destructuring throws an exception, that counts as not matching, and
 `&choose` silently goes on to the next block.

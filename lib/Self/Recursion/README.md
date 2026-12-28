@@ -30,7 +30,7 @@ sub total($tree) { $tree ~~ Int ?? $tree !! $tree.map({ &_($_) }).sum }
 say total([1, [2, [3, 4]], 5]);  # OUTPUT: «15»
 ```
 
-In a method, pass the invocant as the first argument: `&_(self, …)`. Outside of any routine, `&_`
+In a method, pass the invocant as the first argument: `&_(self, …)`.  Outside of any routine, `&_`
 also works in a pointy block.
 
 In a `multi`, `&_` is the `proto`, so that a recursive call can reach every candidate.  You have to
@@ -46,6 +46,6 @@ say fact(5);  # OUTPUT: «120»
 
 Please note that (as the lack of a `?` in its name indicates) `&_` is a run-time construct rather
 than a compile-time one and is thus slower than `&?ROUTINE`, especially in deeply recursive calls to
-a simple function, such as `fib` from above. Once Raku has stable support for Raku-AST-based
-macros, I plan to add a `&?_` variable. Until that time, you should avoid using `&_` in
+a simple function, such as `fib` from above.  Once Raku has stable support for Raku-AST-based
+macros, I plan to add a `&?_` variable.  Until that time, you should avoid using `&_` in
 performance-critical code.

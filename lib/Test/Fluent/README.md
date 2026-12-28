@@ -19,10 +19,10 @@ unlike escape-str($str), /<invalid-chars>/,
 { escape-str($str) }.is.not.like: /<invalid-chars>/;
 ```
 
-Import `Test::Fluent` with `use _ :Test`. That also provides the functions from the core `Test`
+Import `Test::Fluent` with `use _ :Test`.  That also provides the functions from the core `Test`
 module that do not logically belong in a test chain, such as `&plan`, `&done-testing`, `&subtest`,
-`&skip` and `&todo`. You can `use Test` in the same file if you want the rest of its functions
-too. A whole test file could look like this:
+`&skip` and `&todo`.  You can `use Test` in the same file if you want the rest of its functions
+too.  A whole test file could look like this:
 
 ```raku
 use _ :Test;
@@ -48,7 +48,7 @@ A test without a `#|` comment is described by its chain: the third one above pri
 `ok 3 - is.cmp("<", 10)`.
 
 `Test::Fluent` works by [augmenting](https://docs.raku.org/language/typesystem#Augmenting_a_class)
-`Block`s with two new methods. (Note: in general, augmenting a built-in class is a very bad idea.
+`Block`s with two new methods.  (Note: in general, augmenting a built-in class is a very bad idea.
 But doing so in test code is significantly less likely to cause conflicts – I advise against using
 this approach in non-test code).
 
