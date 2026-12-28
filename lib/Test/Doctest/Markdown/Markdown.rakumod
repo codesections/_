@@ -17,7 +17,7 @@ my grammar Markdown {
 }
 
 #| Test every block of Raku in a Markdown file, each as a program of its own
-our proto doctest(|)  {*}
+our proto doctest(|) is export {*}
 multi doctest(IO::Path $file) is test-assertion { doctest($file.slurp, :file-name($file.relative)) }
 
 multi doctest(Str $markdown, :$file-name = ‘<anon>’) is test-assertion {

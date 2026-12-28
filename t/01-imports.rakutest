@@ -19,7 +19,7 @@ my %provides = Rakudo::Internals::JSON.from-json($?FILE.IO.parent(2).add('META6.
 sub imported(Str $use) { "$use; MY::.pairs.grep(*.key.starts-with: '&').Map".EVAL }
 sub is-imported(Str $use, @names) { is-deeply imported($use).keys.sort.List, @names.sort.List, $use }
 
-plan 11 + %function-of;
+plan 12 + %function-of;
 
 is-deeply %provides.keys.sort.List, (|%function-of.keys, <_ Test::Fluent Test::Doctest::Markdown>).flat.sort.List,
           'every sub-package is tested here';
@@ -29,6 +29,7 @@ is-imported 'use _ :Test', @tests;
 is-imported 'use _ :ALL',  [|@defaults, |@tests];
 is-imported "use _ <@defaults[] @tests[]>", [|@defaults, |@tests];
 is-imported 'use _ <&_>',  ['&term:<&_>'];
+eval-lives-ok 'use _ <&retry>; use Control::Retry; use _', 'A function can be imported by name and in full';
 
 for %function-of.sort -> (:key($package), :value($name)) {
     subtest $package, {

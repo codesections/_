@@ -2,10 +2,11 @@ unit module Control::Retry;
 
 my subset PositiveIntOrInf of Real where { $_ ≥ 1 and $_ ~~ Int | ∞ }
 my subset NonNegative      of Real where * ≥ 0;
+my subset Finite           of NonNegative where * < ∞;   # since 0 × ∞ is NaN
 
 our sub retry(&block, PositiveIntOrInf :$attempts  = 3,
                       NonNegative      :$delay     = 1,   # seconds
-                      NonNegative      :$backoff where * < ∞ = 2,   # (0 × ∞ is NaN)
+                      Finite           :$backoff   = 2,
                       NonNegative      :$max-delay = ∞,
                       Mu               :$on        = Exception) is export {
     # This recurses because a loop here would catch any `next` or `last` that &block meant for its caller's loop

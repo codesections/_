@@ -2,7 +2,8 @@
 
 Provide `&doctest` that tests Raku code contained in a Markdown file (typically a README)
 `&doctest`'s primary purpose is to run examples in READMEs and other documentation to ensure that
-all examples compile and run – nothing’s worse than broken examples!
+all examples compile and run – nothing’s worse than broken examples!  Import it with `use _ :Test` or
+`use Test::Doctest::Markdown`.
 
 `&doctest` scans the Markdown file for any [fenced code
 blocks](https://spec.commonmark.org/0.30/#fenced-code-blocks) whose [info

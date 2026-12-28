@@ -44,5 +44,5 @@ sub EXPORT(*@requested) {
     my @symbols = @requested.map({ $_ eq '&_' ?? '&term:<&_>' !! $_ });
     my @invalid = @symbols.grep({ %exports{$_}:!exists });
     die X::Import::InvalidPos.new(:%exports, :@invalid) if @invalid;
-    Map.new: @symbols.map({ $_ => %exports{$_} })
+    Map.new: @symbols.map({ $_ => %exports{$_}<> })   # <>, or older Rakudos see a clash with `use Control::Retry`
 }

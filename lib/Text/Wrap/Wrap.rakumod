@@ -2,7 +2,7 @@ use Text::Paragraphs:ver<0.0.3+>:auth<zef:codesections>;
 unit module Text::Wrap;
 
 our sub wrap-words(
-    Str:D $_, Int:D :length($max-len)=80, Int:D :$indent=0, Str:D :$prefix=' 'x $indent,
+    Str:D $_, UInt:D :length($max-len)=80, UInt:D :$indent=0, Str:D :$prefix=' 'x $indent,
     Bool :$reflow-all=False, Bool :$keep-newlines=False, Bool :$keep-paragraphs = !($reflow-all || $keep-newlines)
     --> Str:D
 ) is export {
