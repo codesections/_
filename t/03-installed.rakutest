@@ -1,0 +1,23 @@
+use Test;
+plan 1;
+
+# Installs `_` beside another author's Text::Wrap, which `_` used to load instead of its own (issue #12)
+my $root = $?FILE.IO.parent(2);
+my $tmp  = $*TMPDIR.add("lowbar-test-$*PID-{(^10⁹).pick}");
+my $repo = CompUnit::RepositoryRegistry.repository-for-spec("inst#{$tmp.add('repo')}", :next-repo($*REPO));
+
+sub delete-tree(IO::Path $_) { if .d && !.l { .dir.map(&delete-tree).sink; .rmdir } else { .unlink } }
+LEAVE delete-tree($tmp) if $tmp.e;
+
+given $tmp.add('rival') {
+    .add('lib').mkdir;
+    .add('META6.json').spurt:
+        '{ "name": "Text::Wrap", "version": "9", "auth": "zef:rival", "provides": { "Text::Wrap": "lib/Wrap.rakumod" } }';
+    .add('lib/Wrap.rakumod').spurt: 'unit module Text::Wrap; sub wrap-text($_) is export { $_ }';
+    $repo.install: Distribution::Path.new($_) }
+$repo.install: Distribution::Path.new($root);
+
+my $proc = run $*EXECUTABLE, '-e', 'use _; print wrap-words("aaa bbb ccc", :length(8))', :out, :err, :cwd($tmp),
+               :env(|%*ENV, RAKULIB => $repo.path-spec);
+is-deeply ($proc.out.slurp(:close), $proc.err.slurp(:close)), ("aaa bbb\nccc", ''),
+          "_ loads its own Text::Wrap when installed beside another one";
