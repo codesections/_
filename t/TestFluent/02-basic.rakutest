@@ -1,6 +1,6 @@
 use _ :Test;
 
-plan 84;
+plan 87;
 
 #| .is.not.like passes with regex
 { 5 + 11 }.is.not.like(/18/);
@@ -85,7 +85,12 @@ sub failing { fail X::Mine.new }
 #| .not refuses where its meaning would not be clear
 { { 1 }.isn't.fails }.is.throws: :message(/ambiguous/);
 #| an unknown operator is an error
-{ { 1 }.isn't.cmp('no-such-op', 2) }.is.dies;
+{ { 1 }.isn't.cmp('no-such-op', 2) }.is.throws: :message(/"built-in operator, not \"no-such-op\""/);
+for <is isn't> -> $name {
+    #| a chain without a test at its end is an error
+    { { 5 }."$name"(); 1 }.is.throws: :message(/'without a test'/) }
+#| … after .not as well
+{ { 5 }.is.not; 1 }.is.throws: :message(/^ 'is.not.…: a chain without a test'/);
 # A named argument that does nothing must not look like a check that passed
 my $block = { 5 };
 for <not true ok dies lives> -> $name {
@@ -94,9 +99,10 @@ for <not true ok dies lives> -> $name {
 for <eq like eqv deeply isa does can> -> $name {
     #| a method with one argument refuses a named one
     { $block.is."$name"($name eq 'does' ?? Real !! "x", :message(/x/)) }.is.throws: :message(/message/) }
-for ('does', 'Real'), ('does', 5), ('isa', 5) -> ($name, $arg) {
+for ('does', 'Real', X::Parameter::InvalidConcreteness), ('does', 5, X::Parameter::InvalidConcreteness),
+    ('isa',  5,      X::TypeCheck::Binding::Parameter) -> ($name, $arg, $error) {
     #| .does refuses the name of a role, and .does and .isa an object
-    { $block.isn't."$name"($arg) }.is.throws: X::TypeCheck::Binding::Parameter }
+    { $block.isn't."$name"($arg) }.is.throws: $error }
 #| .isa takes Mu
 { 5 }.is.isa(Mu);
 #| .cmp refuses a named argument
