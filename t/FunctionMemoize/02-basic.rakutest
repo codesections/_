@@ -1,6 +1,6 @@
 use _;
 use Test;
-plan 12;
+plan 13;
 
 #| A memoized function that returns how many times it has run, so that a repeated number shows a cached result
 sub counter(*%options) { my $runs = 0;  memoize -> | { ++$runs }, |%options }
@@ -28,6 +28,17 @@ subtest "Different arguments don't collide", {
     my &f = counter;
     is-deeply @calls.map({ f |$_ }).List, (1..@calls).List, "Each of {+@calls} calls runs the function";
     is-deeply @calls.map({ f |$_ }).List, (1..@calls).List, "… and is found again" }
+
+subtest "Types can be arguments", {
+    my subset Small of Int where * < 9;
+    my role Plain       { }
+    my role Typed[::T]  { }
+    my module Mod       { }
+    my @types = Positional, Iterable, Callable, Buf, Small, Plain, Typed[Int], Mod, Int:D, [Positional,], [Int:D,];
+    my &f = counter;
+    is-deeply @types.map({ f $_ }).List, (1..@types).List, "Each of {+@types} types runs the function";
+    is-deeply @types.map({ f $_ }).List, (1..@types).List, "… and is found again";
+    is f(5), @types + 1, "An ordinary call still works afterwards" }
 
 subtest "Equal arguments match", {
     my &f = counter;

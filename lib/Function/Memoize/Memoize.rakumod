@@ -34,9 +34,7 @@ sub reusable(Mu \result) {
 # An object's .WHICH can be reused once the object is garbage collected, so @keep-alive collects each one.
 sub key(Mu \arg, :@keep-alive! --> Str) {
     my &part  = { key($_, :@keep-alive) }
-    # `f([1, 2])` and `f($[1, 2])` differ for a slurpy &f
-    my @parts = (arg.VAR.^name if arg.^does(Iterable)), arg.WHAT.WHICH.Str;
-    @parts.append: do given arg {
+    my @parts = do given arg {
         # First, since any([1], [2]) ~~ List:D.  .THREAD makes a Junction of keys
         when Junction:D               { .THREAD(&part).raku }
         when Pair:D                   { .kv.map(&part) }
@@ -44,10 +42,12 @@ sub key(Mu \arg, :@keep-alive! --> Str) {
         when List:D | array:D | Buf:D {
             die X::Cannot::Lazy.new(:action('memoize a call with')) if .is-lazy;
             .elems, .?shape.raku, |.map(&part) }   # .elems shows where the added attributes begin
+        # Type objects end here too; for some, such as Int:D, even .^does would die
         default                       { @keep-alive.push(arg<>); return arg.WHICH.Str }};
 
     # The attributes that a subclass or a mixin adds to a core container
     @parts.append: arg.^attributes.grep({ !(.package =:= CORE::{.package.^name}) }).map({ part .get_value(arg) });
 
-    @parts.map({ "{.chars}:$_" }).join   # the lengths keep ("a", "b") and ("a,b",) apart
+    # `f([1, 2])` and `f($[1, 2])` differ for a slurpy &f.  The lengths keep ("a", "b") and ("a,b",) apart
+    ((arg.VAR.^name if arg.^does(Iterable)), arg.WHAT.WHICH.Str, |@parts).map({ "{.chars}:$_" }).join
 }
