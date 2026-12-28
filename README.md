@@ -79,6 +79,10 @@ the `README` file in its directory.
     [README](https://github.com/codesections/_/blob/main/lib/Function/Memoize/README.md);
     [src](https://github.com/codesections/_/blob/main/lib/Function/Memoize/Memoize.rakumod)
 
+  * `Hash::Layers` - provides a `merge-hashes` function that merges nested hashes, such as defaults and settings.
+    [README](https://github.com/codesections/_/blob/main/lib/Hash/Layers/README.md);
+    [src](https://github.com/codesections/_/blob/main/lib/Hash/Layers/Layers.rakumod)
+
   * `Pattern::Match` - pattern match with Raku's full destructuring from signature
     binding. [README](https://github.com/codesections/_/blob/main/lib/Pattern/Match/README.md); [src](https://github.com/codesections/_/blob/main/lib/Pattern/Match/Match.rakumod)
 

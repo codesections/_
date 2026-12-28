@@ -1,0 +1,51 @@
+use _;
+use Test;
+plan 6;
+
+subtest "Merging", {
+    my %a = x => { p => 1, q => { r => 2 } }, y => 2;
+    my %b = x => { q => { s => 3 } },         z => 4;
+    is-deeply merge-hashes(%a, %b), %(x => { p => 1, q => { r => 2, s => 3 } }, y => 2, z => 4), "At every depth";
+    is-deeply merge-hashes(%a, %b, { x => { p => 5 } })<x><p>, 5,     "The last of three wins";
+    is-deeply merge-hashes({ :1a }, { :2a }, { :3a }), %(:3a),        "… from left to right";
+    is-deeply merge-hashes(|(%a, %b)), merge-hashes(%a, %b),          "A list of hashes, slipped in" }
+
+subtest "Few hashes", {
+    is-deeply merge-hashes(), %(),                          "None";
+    is-deeply merge-hashes({ a => { :1b } }), %(a => { :1b }), "One";
+    is-deeply merge-hashes({}, { :1a }, {}), %(:1a),        "Empty ones" }
+
+subtest "Values that aren't hashes on both sides", {
+    is-deeply merge-hashes({ a => { :1b } }, { :2a }), %(:2a),                 "A number replaces a hash";
+    is-deeply merge-hashes({ :2a }, { a => { :1b } }), %(a => { :1b }),        "A hash replaces a number";
+    is-deeply merge-hashes({ a => [1, 2] }, { a => [3] }), %(a => [3]),        "Lists aren't joined";
+    is-deeply merge-hashes({ a => (1, 2) }, { b => (3, 4) }), %(a => (1, 2), b => (3, 4)), "… or flattened";
+    is-deeply merge-hashes({ :1a }, { a => Int }), %(a => Int),                "An undefined value wins too";
+    is-deeply merge-hashes({ a => { :1b } }, { a => Hash }), %(a => Hash),     "… even the type Hash";
+    is-deeply merge-hashes({ a => { :1b } }, { a => (b => 2) }), %(a => (b => 2)), "A Pair isn't a hash" }
+
+subtest "Maps", {
+    my $map    = Map.new: (a => Map.new((:1b)));
+    my %merged = merge-hashes $map, { a => { :2c } };
+    is-deeply %merged, %(a => { :1b, :2c }),  "A Map merges with a Hash";
+    is-deeply merge-hashes($map), %(a => { :1b }), "… and becomes a Hash, inside too" }
+
+subtest "The inputs", {
+    my %a = x => { p => { :1q } }, only => { a => { :1b } };
+    my %b = x => { p => { :2r } }, new  => { c => { :1d } };
+    my ($a-before, $b-before) = (%a, %b)».raku;
+    my %merged = merge-hashes %a, %b;
+    is-deeply (%a, %b)».raku, ($a-before, $b-before), "Merging doesn't change them";
+    %merged<x><p><q> = %merged<only><a><b> = %merged<new><c><d> = 9;
+    %merged<x><s>    = 9;
+    is-deeply (%a, %b)».raku, ($a-before, $b-before), "… and neither does changing the result";
+    my %copy = merge-hashes %a;
+    %copy<only><a><b> = 9;
+    is %a<only><a><b>, 1, "… nor the result for one hash" }
+
+subtest "Wrong arguments", {
+    my %a = :1a, :2b;
+    for (%a.pairs.List,), %a.pairs.List, (%a, 5), (%a, [:1a]), (%a, Any), (Hash,), (%a, set <a>), ([%a, %a],) -> @args {
+        throws-like { merge-hashes |@args }, X::AdHoc, "@args.raku()", message => /'takes only hashes'/ }
+    throws-like { merge-hashes %a, 'x' }, X::AdHoc, message => /'argument 2 is of type Str'/;
+    dies-ok { merge-hashes |%a }, "A hash slipped into named arguments" }
