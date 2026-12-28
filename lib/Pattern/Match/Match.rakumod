@@ -43,11 +43,15 @@ sub shadows(&prior-fn, &cur-fn) {
     my @prior = &prior-fn.signature.params;
     sub takes-name($param) { @prior.first: { .capture || .named && (.slurpy || .named_names ∩ $param.named_names) }}
 
-    # Signature smartmatches ignore the names of optional parameters, so check those separately
-    so &cur-fn.signature.params.grep(*.named).map(&takes-name).all
+    # Signature smartmatches ignore these: how many arguments each takes, a `where` or sub-signature on a slurpy
+    # or a capture, that a coercion accepts more than its type, and the names of optional parameters
+    so &prior-fn.arity ≤ &cur-fn.arity && &prior-fn.count ≥ &cur-fn.count
+       && !@prior.first({ (.slurpy || .capture) && (.constraint_list || .sub_signature) })
+       && !&cur-fn.signature.params.first(*.coercive)
+       && &cur-fn.signature.params.grep(*.named).map(&takes-name).all
        && (&cur-fn.signature ~~ &prior-fn.signature
-           # A `where` clause in &prior-fn can't be tested against types, only against values
-           or !@prior.first(*.constraint_list)
+           # Type objects can't test a `where` clause in &prior-fn, and `:U` accepts every one of them
+           or !@prior.first({ .constraint_list || .modifier eq ':U' })
               && &cur-fn.signature.params.grep({ .sigil eq '$' && .type !=:= Any})
               && &cur-fn.&signature-with-literals ~~ &prior-fn.signature)
 }

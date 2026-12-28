@@ -86,6 +86,8 @@ given Date.new: '2021-12-11' {
 
 This detection can't catch everything.  In particular, it doesn't know what a `where` clause accepts:
 it won't tell you that `-> $ where 400..500` shadows `-> 404`.
+It also never reports a
+block that coerces a parameter, such as `-> Int() $`.
 
 `&choose` will also throw an error if the topic does not match any of the cases.  If you want to
 allow non-matching input, you can set a default pattern with `-> |` (as in the prior example).

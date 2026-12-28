@@ -42,13 +42,16 @@ subtest "What happens in a branch reaches the caller", {
     nok $ran, 'no branch runs if another branch is unreachable'; }
 
 subtest "Shadowing", {
-    plan 14;
+    plan 25;
     sub shadowed(&code, $name) { throws-like &code, X::PatternMatch::Unreachable, $name }
     shadowed { choose :on(1), -> Int $ { }, -> Int $ where 5 { }  }, 'type, then its where clause';
     shadowed { choose :on(1), -> 'a' { }, -> 'a' { }              }, 'the same literal twice';
     shadowed { choose :on(1), -> Str $ { }, -> Int $ { }, -> 5 { } }, 'by a branch in the middle';
     shadowed { choose :on(1), -> :$a { }, -> :$a! { }             }, 'optional name, then required';
     shadowed { choose :on(1), -> *%h { }, -> :$a! { }             }, 'slurpy hash, then a name';
+    shadowed { choose :on(1), -> *@a { }, -> $a, $b { }           }, 'slurpy, then positionals';
+    shadowed { choose :on(1), -> $a, $b? { }, -> $a { }           }, 'optional positional, then without it';
+    shadowed { choose :on(1), -> Int:U $ { }, -> Int:U $ { }      }, 'the same type object twice';
 
     is (choose :on('q'), -> Str $ where *.chars == 0 { 1 }, -> Str $ { 2 }), 2, 'where that accepts the type object';
     is (choose :on(7),   -> Int $ where {!.defined}  { 1 }, -> Int $ { 2 }), 2, 'where that accepts only the type object';
@@ -58,6 +61,15 @@ subtest "Shadowing", {
     is (choose :on((1, 2)), -> $a { 1 }, -> $a, $b { 2 }),                   2, 'fewer positionals, then more';
     is (choose :on(7),   -> 0 { 1 }, -> Int $ { 2 }),                        2, 'literal, then its type';
     is (choose :on(-2),  -> -1 { 1 }, -> -2 { 2 }),                          2, 'different negative literals';
+
+    is (choose :on((1, 2)), -> |c where c.elems > 2 { 1 }, -> $a, $b { 2 }), 2, 'capture with a where clause';
+    is (choose :on((1, 2)), -> *@a where .elems > 2 { 1 }, -> $a, $b { 2 }), 2, 'slurpy with a where clause';
+    is (choose :on((1,)), -> | ($a, $b) { 1 }, -> $a { 2 }),                 2, 'capture with a sub-signature';
+    is (choose :on(5),   -> Int:U $ { 1 }, -> Int:D $ { 2 }),                2, 'type object, then a value';
+    is (choose :on('5'), -> Int $ { 1 }, -> Int() $ { 2 }),                  2, 'type, then a coercion to it';
+    is (choose :on((1,)), -> $a, $b { 1 }, -> $a, $b? { 2 }),                2, 'required, then optional positional';
+    is (choose :on((1,)), -> $a, $b { 1 }, -> $a, *@b { 2 }),                2, 'required positional, then slurpy';
+    is (choose :on((1, 2, 3, 4)), -> $a, $b?, $c? { 1 }, -> Int $a, *@b { 2 }), 2, 'optional positionals, then slurpy';
 
     try choose :on(1), -> Int $first { }, -> Int $second { };
     ok $!.prior.gist.contains('first') && $!.shadowed.gist.contains('second'), 'the error says which one is prior'; }
