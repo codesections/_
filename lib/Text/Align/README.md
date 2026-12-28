@@ -58,8 +58,8 @@ say align-columns "name | role\nAda | analyst\nGrace | admiral", :separator('|')
 ## Width
 
 `&align-columns` measures cells by their estimated width on the screen, not by their number of
-characters.  Thus, columns line up even when they contain East Asian characters that are twice as
-wide as others:
+characters.  Thus, columns line up even when they contain flags or East Asian characters,
+which are twice as wide as others:
 
 ```raku
 use _ <&align-columns>;

@@ -17,8 +17,10 @@ multi wrap-words( Str $_, Int :length($max-len)=80, Int :$indent=0, Str :$prefix
 
 #| Greedily fills lines with the words of a Str that begins with (at most) one line's indentation
 sub wrap-paragraph(Str $_, :$max-len, :$prefix) {
-    m• ^ $<indent>=[ \h* ]    $<body>=[ .*? ]    $<postfix>=[ \s* ] $ •;
-    my ($indent, $body, $postfix) = $<indent body postfix>».Str;
+    # (A single regex for all three parts would be very slow for a long run of whitespace)
+    my $indent  = ~.match: /^ \h*/;
+    my $body    = .substr($indent.chars).trim-trailing;
+    my $postfix = .substr: $indent.chars + $body.chars;
     return $_ unless $body;
 
     # After the first line, use the indentation that the second line had (if there was one)
@@ -26,8 +28,9 @@ sub wrap-paragraph(Str $_, :$max-len, :$prefix) {
     my @lines       = $prefix ~ $indent;
     my $line-len    = display-length @lines.tail;
 
-    for $body.subst(/\s* \n \s*/, ' ', :g).match(/$<ws>=[\s*] $<word>=[\S+]/, :g) -> (:$ws, :$word) {
-        my $added-len = display-length ~$ws~$word;
+    for $body.match(/$<ws>=[\s*] $<word>=[\S+]/, :g) -> (:ws($space), :$word) {
+        my $ws        = $space eq ' ' || $space ~~ /\n/ ?? ' ' !! ~$space;
+        my $added-len = display-length $ws~$word;
         if $ws eq '' || $line-len + $added-len ≤ $max-len { @lines.tail ~= $ws~$word;
                                                        $line-len   += $added-len }
         else                                         { @lines.push: $next-indent~$word;
@@ -39,6 +42,8 @@ sub wrap-paragraph(Str $_, :$max-len, :$prefix) {
 #| it typically works (most fonts behave reasonably).  See https://stackoverflow.com/questions/3634627
 #| Note: Raku removes many 0-width codepoints for us by combining them during the NFC normalization
 sub display-length($_) is pure {
-   sum .comb.map: { when 0x1160 ≤ .ord ≤ 0x11FF                { 0 } # Hangul Jamo medial vowels
+   sum .comb.map: { when .ord < 0x1100                         { 1 } # Not needed, but much faster for most text
+                    when 0x1160 ≤ .ord ≤ 0x11FF                { 0 } # Hangul Jamo medial vowels
+                    when 0x1F1E6 ≤ .ord ≤ 0x1F1FF              { .codes } # A flag is a pair of these
                     when .uniprop('EastAsianWidth') eq 'W'|'F' { 2 }
                     default                                    { 1 }}}
