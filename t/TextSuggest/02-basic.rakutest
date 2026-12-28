@@ -1,0 +1,57 @@
+use _;
+use Test;
+plan 6;
+
+#| Whether two words are exactly $distance edits apart, in both directions
+sub distance-is(Int $distance, $a, $b, $description) {
+    subtest "$description: '$a' and '$b'", {
+        for ($a, $b), ($b, $a) -> ($word, $candidate) {
+            did-you-mean($word, [$candidate], :max-distance($distance)).&is-deeply: ($candidate,), "≤ $distance";
+            did-you-mean($word, [$candidate], :max-distance($distance - ½)).&is-deeply: (),        "≥ $distance" }}}
+
+subtest "Edits", {
+    distance-is 1, 'comit',  'commit',  'a missing letter';
+    distance-is 1, 'cat',    'cut',     'another letter';
+    distance-is 1, 'ab',     'ba',      'two swapped letters';
+    distance-is 1, 'psuh',   'push',    'letters swapped inside a word';
+    distance-is 2, 'abcd',   'badc',    'two swaps';
+    distance-is 3, 'kitten', 'sitting', 'the textbook example';
+    distance-is 3, 'ca',     'abc',     'no edits between swapped letters';
+    distance-is 3, '',       'abc',     'an empty word';
+    distance-is 1, 'cafe',   'café',    'an accent';
+}
+
+subtest "Order", {
+    my @commands = <omit commit comet comit vomit>;
+    did-you-mean('comit', @commands).&is-deeply: <comit omit commit comet vomit>, "best first, and ties in order";
+    did-you-mean('comit', @commands.reverse).&is-deeply: <comit vomit comet commit omit>, "and in reverse";
+    did-you-mean('stats', <stash stat status>).&is-deeply: <stat status stash>, "distances of 1, 1 and 2";
+}
+
+subtest "Default maximum distance", {
+    # (length of the word + 1) div 3
+    did-you-mean('x',        <y xy>).&is-deeply:              (),           "1 letter:  0 edits";
+    did-you-mean('sl',       <ls cp>).&is-deeply:             ('ls',),      "2 letters: 1 edit";
+    did-you-mean('abcd',     <abcx abxx>).&is-deeply:         ('abcx',),    "4 letters: 1 edit";
+    did-you-mean('abcde',    <abcxx abxxx>).&is-deeply:       ('abcxx',),   "5 letters: 2 edits";
+    did-you-mean('abcdefgh', <abcdexxx abcdxxxx>).&is-deeply: ('abcdexxx',), "8 letters: 3 edits";
+}
+
+subtest "Setting the maximum distance", {
+    did-you-mean('comit', <commit commits>, :max-distance(1)).&is-deeply: ('commit',),      "lower";
+    did-you-mean('comit', <commit Comit>, :max-distance(0)).&is-deeply:   ('Comit',),       "only the word itself";
+    did-you-mean('ab', <xyz ba ab>, :max-distance(∞)).&is-deeply:         <ab ba xyz>,      "∞ ranks them all";
+}
+
+subtest "Case", {
+    did-you-mean('STATUS', <stats status>).&is-deeply:   <status stats>,       "is ignored";
+    did-you-mean('comit',  <Commit commit>).&is-deeply:  <Commit commit>,      "does not affect the order";
+}
+
+subtest "Candidates", {
+    did-you-mean('comit', ()).&is-deeply:                          (),          "none";
+    did-you-mean('comit', <push pull>).&is-deeply:                 (),          "none that is close";
+    did-you-mean('comit', <push commit>.map(*.self)).&is-deeply:   ('commit',), "a Seq";
+    did-you-mean('comit', %(:commit, :push).keys).&is-deeply:      ('commit',), "the keys of a Hash";
+    did-you-mean('8081', [8080, 22]).&is-deeply:                   (8080,),     "come back as they were given";
+}

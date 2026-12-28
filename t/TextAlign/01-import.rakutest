@@ -1,0 +1,17 @@
+use Test;
+
+plan 2;
+subtest "Importing with 'use'", {
+    { use _;
+      &align-columns.&isa-ok: Code, "_ exports \&align-columns" }
+    { use _ <&align-columns>;
+      &align-columns.&isa-ok: Code, "_ allows selective use of \&align-columns" }
+    { use Text::Align;
+      &align-columns.&isa-ok: Code, "Text::Align exports \&align-columns" }
+}
+
+
+subtest "Importing with 'require'", {
+    { require Text::Align;
+      &Text::Align::align-columns.&isa-ok: Code, "Text::Align exposes \&Text::Align::align-columns" }
+}

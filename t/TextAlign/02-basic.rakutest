@@ -1,0 +1,70 @@
+use _;
+use Test;
+plan 7;
+
+my $text = "The quick fox\nran\njumped over it";
+
+subtest "Justification", {
+    $text.&align-columns.&is: "The    quick fox\nran\njumped over  it",                   "left by default";
+    $text.&align-columns(:justify<left>).&is: $text.&align-columns,                       ":justify<left>";
+    $text.&align-columns(:justify<right>).&is: "   The quick fox\n   ran\njumped  over  it", ":justify<right>";
+    $text.&align-columns(:justify<center>).&is: " The   quick fox\n ran\njumped over  it",
+                                                ":justify<center>, with an odd space on the right";
+    $text.&align-columns(:justify<right left center>).&is:
+        "   The quick fox\n   ran\njumped over  it",                                      "one for each column";
+    my @justify = <right left right>;
+    $text.&align-columns(:@justify).&is: "   The quick fox\n   ran\njumped over   it",    "an Array";
+    $text.&align-columns(:justify((^3).map({ $_ == 1 ?? 'left' !! 'right' }))).&is:
+        "   The quick fox\n   ran\njumped over   it",                                      "a Seq";
+    "a b\nccc d".&align-columns(:justify<right left left>).&is: "  a b\nccc d",           "more than needed";
+}
+
+subtest "Invalid arguments", {
+    throws-like { $text.&align-columns(:justify<middle>) },             X::AdHoc, message => /middle/;
+    throws-like { $text.&align-columns(:justify<left right centre>) },  X::AdHoc, message => /centre/;
+    throws-like { ().&align-columns(:justify<middle>) },                X::AdHoc, message => /middle/,
+                "an invalid value dies without any rows, too";
+    throws-like { $text.&align-columns(:justify($_)) }, X::AdHoc, message => /'Cannot justify'/,
+                "an undefined value: {.raku}"
+        for Str, Any, Nil, ('left', Any, 'left');
+    throws-like { $text.&align-columns(:justify<left right>) },         X::AdHoc, message => /'3 columns'.*2/,
+                "too few values";
+    dies-ok { $text.&align-columns(:gap(-1)) },          "a negative gap";
+    dies-ok { $text.&align-columns(:justfy<right>) },    "a misspelled option";
+    dies-ok { [<a b>, <c d>].&align-columns(:separator(',')) }, "a separator for rows that are split already";
+}
+
+subtest "Gap", {
+    "a b\nccc d".&align-columns(:gap(3)).&is: "a     b\nccc   d", "wider";
+    "a b\nccc d".&align-columns(:gap(0)).&is: "a  b\ncccd",       "none";
+}
+
+subtest "Separator", {
+    "New York, NY\nOhio,OH".&align-columns(:separator(',')).&is: "New York NY\nOhio     OH", "a Str";
+    "a1bb22c\naaa3b4c".&align-columns(:separator(/\d+/)).&is:    "a   bb c\naaa b  c",       "a Regex";
+    "a,,c\naa,bb,cc".&align-columns(:separator(',')).&is:        "a     c\naa bb cc",        "an empty cell";
+    "\tb\naa\tb".&align-columns(:separator("\t")).&is:           "   b\naa b",               "an empty first cell";
+}
+
+subtest "Lists of rows", {
+    [<a b>, <ccc d>].&align-columns.&is:                       "a   b\nccc d",       "a List for each row";
+    [['New York', 8.5], ['Ohio', 11]].&align-columns(:justify<left right>).&is:
+        "New York 8.5\nOhio      11",                                                "cells with spaces, and numbers";
+    (1..2).map({ ($_, 10 ** $_).Seq }).&align-columns(:justify<right>).&is: "1  10\n2 100", "a Seq of Seqs";
+    [<a b c>,].&align-columns.&is:                             "a b c",              "a single row";
+    [<a>, (), <bbb c>, <d e f>].&align-columns.&is:            "a\n\nbbb c\nd   e f", "rows of unequal lengths";
+}
+
+subtest "Whitespace", {
+    "  a   b  \n\n ccc d\n".&align-columns.&is: "a   b\n\nccc d", "keeps blank lines, but not other whitespace";
+    $text.&align-columns(:justify($_)).lines.grep(/\s $/).&is-deeply: ().Seq, "none at the end ($_)"
+        for <left right center>;
+    ''.&align-columns.&is: '', "an empty Str";
+    ().&align-columns.&is: '', "no rows";
+}
+
+subtest "Display width", {
+    "日本 x\nabc y".&align-columns.&is:                   "日本 x\nabc  y",   "wide characters fill two columns";
+    "日本 x\nabcdef y".&align-columns(:justify<right>).&is: "  日本 x\nabcdef y", "when right-justified, too";
+    "e\x[301]\x[323] x\nab y".&align-columns.&is:         "e\x[301]\x[323]  x\nab y", "combining characters fill none";
+}
