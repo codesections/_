@@ -4,7 +4,7 @@ Provides the variable `&_` as a shorter alias for `&?ROUTINE`, which allows for 
 anonymous recursion.  For example, you can define a naive Fibonacci function as
 
 ```raku
-use _;
+use _ <&_>;
 sub fib(UInt $n) { $n == 0|1  ?? $n !! &_($n-1) + &_($n-2) }
 say fib(5);           # OUTPUT: «5»
 say (^11).map(&fib);  # OUTPUT: «(0 1 1 2 3 5 8 13 21 34 55)»

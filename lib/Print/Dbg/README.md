@@ -2,7 +2,8 @@
 
 Provides the `dbg` function, an alternative to `say .raku` or Rakudo's
 [`&dd`](https://docs.raku.org/programs/01-debugging#Dumper_function_%28dd%29).  `&dbg` accepts one or more Raku
-expressions and prints the value of those expressions and the line on which it was called:
+expressions and prints the value of those expressions and the line on which it was called.  Import it
+with `use _ <&dbg>;`.
 
 <!--doctest hidden => "use _;\n#line 1 example.raku\n" -->
 ```raku

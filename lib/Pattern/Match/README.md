@@ -27,7 +27,7 @@ for (:add(1, 5), :sub(9, 8), :mult(7, 7)) {
 You can write:
 
 ```raku
-use Pattern::Match;
+use _ <&choose>;
 for (:add(1, 5), :sub(9, 8), :mult(7, 7)) {
     choose -> :$add  ($a, $b) { say "$a + $b is {$a+$b}" },
            -> :$sub  ($a, $b) { say "$a - $b is {$a-$b}" },
@@ -94,8 +94,8 @@ When you provide conditions for `&choose`, you are passing a list of `Block`s to
 means that, unlike `when` blocks, the conditional blocks must use [list
 syntax](https://docs.raku.org/language/list#Literal_lists) – that is, in the examples above, the
 **trailing commas are required** (except after the last block).  If you forget one at the end of a
-line, the statement ends there: `&choose` never sees the blocks below, and the next one might run as
-an ordinary block.  So if an error lists fewer branches than you wrote, look for a missing comma.
+line, `&choose` never sees the blocks below it, and the next one may run as an ordinary block.  An
+error that lists fewer branches than you wrote usually means a missing comma.
 
 If you don't care for the look of the `,`, Raku allows you to separate list items with `;` so
 long as it's clear that the semicolon isn't ending a statement.  Here, this means using
@@ -132,8 +132,9 @@ say describe (500, '');          # OUTPUT: «Unexpected status: 500␤»
 ## How the topic becomes arguments
 
 `&choose` calls the block with the topic's elements as its arguments, so `-> $a, $b` matches `(1, 2)`
-but `-> @list` does not; to match a list as a whole, use `-> *@list`.  A `Pair` (even one in a list)
-or a hash supplies named arguments, and any other single value is one positional argument.
+but `-> @list` does not; to match a list as a whole, use `-> *@list`.  A `Range` such as `1..3`
+counts as a list, but a lazy list (such as `1..*`) is one argument.  A `Pair` (even one in a list) or
+a hash supplies named arguments, and any other value is one positional argument.
 
 Named arguments follow the same rules as in any other call.  `-> :$a` doesn't match
 `{a => 1, b => 2}`, because nothing accepts `b`; add `*%` to allow other keys.  And because named
@@ -146,8 +147,9 @@ If a `where` clause or a destructuring throws an exception, that counts as not m
 
 Rakudo may optimize away a `$_` that your code never mentions – and in `for @ops { choose … }`, only
 `&choose` uses the `$_`.  It would then silently match against a `$_` from _outside_ the `for`.  To
-prevent that, importing `&choose` turns this optimization (the “lowering” of lexical variables) off
-for all code compiled from then on, which may make that code slightly slower.
+prevent that, importing `&choose` (a plain `use _` does so too) turns this optimization off for all
+code compiled from then on, which may make that code slightly slower.  Importing only other
+functions, as in `use _ <&dbg>`, leaves it on.
 
 This doesn't happen if you load `&choose` with `require`, with `need` and `import`, or through a
 module that re-exports it (unless that module calls `Pattern::Match::keep-topics` in its
