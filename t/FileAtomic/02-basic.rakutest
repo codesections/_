@@ -115,7 +115,7 @@ subtest-in-dir “Failures leave everything as it was”, -> $dir {
                    ‘An unknown encoding’         => { spurt-atomically $file, ‘x’, :enc<no-such-encoding> },
                    ‘An encoding that is no Str’  => { spurt-atomically $file, ‘x’, :enc(42) },
                    ‘Contents that are no Str or Blob’ => { spurt-atomically $file, 42 },
-                   ‘Contents that are undefined’ => { spurt-atomically $file, Str },
+                   ‘Contents that are undefined’ => { spurt-atomically $file, Blob },
                    ‘An unknown option’           => { spurt-atomically $file, ‘x’, :append };
     for @failures -> (:key($what), :value(&attempt)) {
         my $returned = try attempt();
@@ -124,6 +124,9 @@ subtest-in-dir “Failures leave everything as it was”, -> $dir {
         ok $dir.add(‘directory/inside’).slurp eq ‘kept’ && names($dir) eqv @before.List, “… and so is all around it” }
     throws-like { spurt-atomically $dir.add(‘directory’), ‘x’ }, X::IO::Rename,
                 “The exception is the one of the step that failed”;
+    for Str, Blob -> $undefined {
+        throws-like { spurt-atomically $file, $undefined }, X::TypeCheck::Binding::Parameter,
+                    “Contents that are an undefined $undefined.^name() are refused at the call” }
 
     $file.chmod(0o444);   # (root can do what a mode forbids, and so can anyone on some systems)
     if try $file.open(:a).close { skip ‘this user can write to a write-protected file’ }
@@ -138,10 +141,13 @@ subtest-in-dir “Failures leave everything as it was”, -> $dir {
            ok $file.slurp eq ‘old’ && names($dir) eqv @before.List, “… and everything is as it was” }
     $dir.chmod(0o755);
 
-    my $pipe = $dir.add(‘pipe’);
+    my ($pipe, $link) = <pipe to-pipe>.map({ $dir.add($_) });
     if !$*DISTRO.is-win && (try so run ‘mkfifo’, ~$pipe, :!err) {
-        throws-like { spurt-atomically $pipe, ‘x’ }, Exception, message => /‘a pipe’/, “A named pipe is refused”;
-        nok $pipe.f,                                                                   “… and is a pipe still” }
+        $pipe.symlink($link) if $can-link;
+        for $pipe, |($link if $can-link) -> $path {
+            throws-like { spurt-atomically $path, ‘x’ }, Exception, message => /‘a pipe’/,
+                        “A named pipe is refused at ‘$path.basename()’” }
+        nok $pipe.f, “… and is a pipe still” }
     else { skip ‘this system makes no named pipes for us’ }}
 
 #| Whether $text is one of the complete versions that the writers below write: one letter $size times, and a newline
