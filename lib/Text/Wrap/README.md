@@ -40,7 +40,8 @@ say wrap-words("See https://docs.raku.org/type/Str for more", :length(12));
 # OUTPUT: «See␤https://docs.raku.org/type/Str␤for more»
 ```
 
-Characters that are two columns wide in a terminal count as two (in practice, this depends on the font).
+Characters that are two columns wide in a terminal, such as 日 or a flag, count as two (in practice,
+this depends on the font).
 
 <!-- doctest hidden => 'use _;' -->
 ```raku

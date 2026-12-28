@@ -24,6 +24,9 @@ subtest 'Reports the file and line of the caller', {
         'method form with args'    => ($?LINE, { $x.&dbg(2) }),
         'several args'             => ($?LINE, { dbg($x, 2) }),
         'no args'                  => ($?LINE, { dbg() }),
+        'a for modifier'           => ($?LINE, { dbg($_) for 1..2 }),
+        'a method with for'        => ($?LINE, { .&dbg for 1..2 }),
+        'if and for modifiers'     => ($?LINE, { dbg($_) if $_ for 1..2 }),
         'a hyper'                  => ($?LINE, { (1,)».&dbg }),
         'a start block'            => ($?LINE, { my $err = $*ERR; await start { my $*ERR = $err; dbg(1) } }),
         'imported with use _'      => ($lowbar-line,   &from-lowbar),
@@ -59,6 +62,16 @@ subtest 'Names variables, and only variables', {
     body(printed { dbg(Nil) }).&is:          'Nil',                   'Nil';
     body(printed { dbg(Named.new(:name<Bob>)) }).&is:
                                              'Named.new(name => "Bob")', q[An object's own name];
+    body(printed { dbg(Named.new(:name<@bob>)) }).&is:
+                                             'Named.new(name => "\@bob")', '… even one that begins with a sigil';
+    body(printed { dbg((-> $a {}).signature.params[0]) }).&is: 'Mu $a', 'A Parameter';
+    body(printed { dbg(Named.^attributes[0]) }).&unlike: /'='/,         'An Attribute';
+    my $param = (-> $a {}).signature.params[0];
+    body(printed { dbg($param) }).&is:       'Parameter $param = Mu $a', 'A variable with a Parameter in it';
+    my &code = &body;
+    body(printed { dbg(&code) }).&like:      /^ \S+ ' &code = '/,       'A variable with code in it';
+    my Int %typed{Str};
+    body(printed { dbg(%typed) }).&like:     /^ 'Hash[Int,Str] %typed = '/, 'A typed Hash';
 }
 
 subtest 'Returns its argument unchanged', {

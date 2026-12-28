@@ -1,6 +1,6 @@
 use Test;
 use _;
-plan 9;
+plan 11;
 
 subtest "One long line with :length (issue #12)", {
     my $line = "We the People of the United States, in Order to form a more perfect Union, establish "
@@ -66,4 +66,18 @@ subtest "Arguments", {
     wrap-words("a", :indent(1), :prefix(' ')).&is: " a", ":indent and :prefix can agree";
     throws-like { wrap-words("a", :reflow-all, :keep-newlines) }, X::Phaser::PrePost, "Rejects two modes";
     throws-like { wrap-words("a", :indent(1), :prefix('#'))    }, X::Phaser::PrePost, "Rejects :indent with a :prefix";
+}
+
+subtest "Long runs of whitespace", {
+    my $start = now;   # each of these used to take most of a minute
+    wrap-words("Name{' ' x 2000}Value").&is: "Name\nValue",                       "Spaces inside a line";
+    wrap-words("a{"\n" x 2000}b", :reflow-all).&is: "a b",                       "Blank lines with :reflow-all";
+    wrap-words("a{' ' x 2000}\n").&is: "a{' ' x 2000}\n",                       "Spaces at the end are kept";
+    cmp-ok now - $start, '<', 10,                                               "… and none of it is slow";
+}
+
+subtest "Wide characters", {
+    wrap-words("日 本 x", :length(5)).&is: "日 本\nx",                            "East Asian ones fill two columns";
+    wrap-words("\c[flag: France] \c[flag: Germany]", :length(4)).&is:
+        "\c[flag: France]\n\c[flag: Germany]",                                 "So do flags";
 }

@@ -67,4 +67,6 @@ subtest "Display width", {
     "日本 x\nabc y".&align-columns.&is:                   "日本 x\nabc  y",   "wide characters fill two columns";
     "日本 x\nabcdef y".&align-columns(:justify<right>).&is: "  日本 x\nabcdef y", "when right-justified, too";
     "e\x[301]\x[323] x\nab y".&align-columns.&is:         "e\x[301]\x[323]  x\nab y", "combining characters fill none";
+    "\c[flag: France] Paris\n日 Tokyo\nab Rome".&align-columns.&is:
+        "\c[flag: France] Paris\n日 Tokyo\nab Rome",      "a flag (two codepoints) fills two columns";
 }

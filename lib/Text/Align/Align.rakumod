@@ -29,6 +29,8 @@ sub justified(($cell, $width, $justify)) {
 
 #| Estimates a Str's display width (a copy of the private function in Text::Wrap, which explains it)
 sub display-length($_) is pure {
-   sum .comb.map: { when 0x1160 ≤ .ord ≤ 0x11FF                { 0 } # Hangul Jamo medial vowels
+   sum .comb.map: { when .ord < 0x1100                         { 1 } # Not needed, but much faster for most text
+                    when 0x1160 ≤ .ord ≤ 0x11FF                { 0 } # Hangul Jamo medial vowels
+                    when 0x1F1E6 ≤ .ord ≤ 0x1F1FF              { .codes } # A flag is a pair of these
                     when .uniprop('EastAsianWidth') eq 'W'|'F' { 2 }
                     default                                    { 1 }}}

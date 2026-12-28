@@ -29,7 +29,7 @@ subtest "Failures", {
     is $runs, 3, "A Failure that the block has already looked at is still a Failure" }
 
 subtest "Return values", {
-    for Nil, Any, Int, False, 0, Empty -> Mu \value {
+    for Nil, Any, Int, Failure, False, 0, Empty -> Mu \value {
         my $runs = 0;
         ok retry({ $runs++; value }) =:= value, "{value.raku} is returned";
         is $runs, 1,                            "… and is a success" }
@@ -83,7 +83,7 @@ subtest "Control flow in the block", {
     is returns(), 'early',   "`return` returns from the caller" }
 
 subtest "Invalid settings", {
-    for \(:0attempts), \(:attempts(-1)), \(:attempts(1.5)), \(:attempts(NaN)), \(:delay(-1)), \(:backoff(-1)),
+    for \(:0attempts), \(:attempts(-1)), \(:attempts(1.5)), \(:attempts(NaN)), \(:delay(-1)), \(:backoff(-1)), \(:backoff(∞)),
         \(:max-delay(-1)), \(:atempts(2)) -> $options {
         my $ran = False;
         dies-ok { retry { $ran = True }, |$options }, "$options.raku() is an error";

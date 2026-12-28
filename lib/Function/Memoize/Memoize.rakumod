@@ -32,15 +32,17 @@ sub reusable(Mu \result) {
 # An object's .WHICH can be reused once the object is garbage collected, so @seen keeps each one alive.
 sub key(Mu \arg, :@seen! --> Str) {
     my @parts = do given arg {
+        # First, since any([1], [2]) ~~ List:D.  .THREAD makes a Junction of keys
+        when Junction:D             { .THREAD({ key($_, :@seen) }).raku }
         when Pair:D                 { (.key, .value).map: { key($_, :@seen) } }
         when Map:D | QuantHash:D    { .pairs.map({ key($_, :@seen) }).sort }
         when List:D | array:D | Buf:D { .elems, .?shape.raku, |.map({ key($_, :@seen) }) }
         default                     { @seen.push(arg<>); return arg.WHICH.Str }};
 
     # The attributes that a subclass or a mixin adds to a core container
-    @parts.append: arg.^attributes.grep({ .package !=== CORE::{.package.^name} })
+    @parts.append: arg.^attributes.grep({ !(.package =:= CORE::{.package.^name}) })
                                   .map({ key(.get_value(arg), :@seen) });
 
     # `f([1, 2])` and `f($[1, 2])` differ for a slurpy &f.  The lengths keep ("a", "b") and ("a,b",) apart
-    (arg.VAR.^name, arg.WHAT.WHICH.Str, |@parts).map({ "{.chars}:$_" }).join
+    ((arg.VAR.^name if arg.^does(Iterable)), arg.WHAT.WHICH.Str, |@parts).map({ "{.chars}:$_" }).join
 }
