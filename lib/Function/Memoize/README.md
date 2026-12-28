@@ -27,35 +27,19 @@ say fib 90; # OUTPUT: «2880067194370816120»
 have no side effects you'd miss.  Every caller gets the _same_ result object, so don't modify an
 array or hash that a memoized function returned.
 
-## Which calls are the same
+## Which arguments are the same
 
-  * Types count: `1`, `"1"`, `1.0` and `<1>` are four different arguments.
-  * Named arguments count, but their order doesn't.
-  * Arrays, lists, hashes, sets, pairs, `Buf`s and junctions are compared by type and by their
-    contents _at the time of the call_, at any depth.  So after you `push` to an array, it's a new
-    argument.  The order of a hash's keys is ignored.  Attributes that a subclass or a mixin adds to one of them count too:
-    `[1, 2] but Unit('m')` isn't `[1, 2] but Unit('km')`.
-  * An array in a `$` variable is different from one in an `@` variable, since a function with a
-    slurpy parameter can tell them apart.
-  * Any other object is compared with `===`.  For most classes that means that only the very same
-    object matches, even if its attributes have changed since.  Two equal `IO::Path`s don't match
-    either; pass strings instead.  And since `===` ignores what's mixed in to a number or a string,
-    so does the cache: `5 but Unit('m')` gets the result of `5 but Unit('km')`.
-
-```raku
-use _ <&memoize>;
-
-my $runs   = 0;
-my &total  = memoize -> @numbers { $runs++; @numbers.sum };
-my @scores = 1, 2;
-total @scores;
-total @scores;
-@scores.push: 3;
-say "{total @scores} after $runs runs"; # OUTPUT: «6 after 2 runs»
-```
-
-A lazy array can't be compared by its contents, so passing one is an error; and an array that
-contains itself, directly or through an attribute, never finishes.
+  * Types count: `1`, `"1"` and `<1>` are three different arguments.  So a number from the command
+    line, which is an `IntStr`, doesn't match the same `Int`.
+  * Arrays, hashes and the other core collections are compared by their type and contents.
+    That takes time on every call, about a second for an array of 100,000 numbers, so
+    memoizing a fast function of a big array makes it slower.
+  * **A `Seq`, such as the result of `.map`, never matches another**, so each call computes its
+    result again and adds to the cache.  Pass a `List` instead: `total @prices.map(* × 2).List`.
+  * An object of your own class matches only itself, even if its attributes have changed since:
+    you'd get the old result.  Two equal `IO::Path`s don't match either; pass strings.
+  * Anything mixed in to a number or a string is ignored: `5 but Unit('m')` gets the result of
+    `5 but Unit('km')`.
 
 ## Limiting the cache
 
@@ -72,20 +56,16 @@ shout $_ for <a b a c a>; # OUTPUT: «(a) (b) (c) (a) »
 ## Good to know
 
   * Exceptions aren't remembered, and neither is a returned `Failure`: the next call tries again.
-  * If the function returns a `Seq` (or a `HyperSeq` or `RaceSeq`, from `.hyper` or `.race`), you get
-    a `List`, which can be read more than once.  It's computed in full unless the `Seq` says that
-    it's lazy (`.is-lazy`).
-  * You can call a memoized function from several threads.  Threads that ask for the same new
-    result at the same moment may each compute it, but they all get the one that was stored first.
-  * The new function accepts any arguments and passes them on, so it doesn't have the original's
-    `.signature` or `.arity`.  Don't pass it where those matter, such as a two-argument comparison
-    for `sort`.
+  * If the function returns a `Seq`, you get a `List`, so that it can be read again.
+  * It's safe to call a memoized function from several threads, though two of them may compute the
+    same new result at once.
+  * The new function doesn't have the original's `.signature` or `.arity`, so you can't use it as,
+    say, a two-argument comparison for `sort`.
 
 ## Alternatives
 
 Raku has an experimental `is cached` trait, and Elizabeth Mattijsen's
 [Memoize](https://raku.land/zef:lizmat/Memoize) and
-[Sub::Memoized](https://raku.land/zef:lizmat/Sub::Memoized) offer more than this sub-package does; if
-you need their features, use them.  `&memoize` is for when you'd rather have something small: it's
-a page of code that you can read, it wraps any `Callable` (including one that you didn't write), and
-it needs no pragma.
+[Sub::Memoized](https://raku.land/zef:lizmat/Sub::Memoized) offer more than this sub-package does;
+if you need their features, use them.  `&memoize` is for when you'd rather have something small that
+wraps any `Callable` and needs no pragma.

@@ -3,6 +3,9 @@
 Provides a `merge-hashes` function that merges nested hashes.  It's meant for settings that come in
 layers: the defaults, then a configuration file, then the command line.
 
+With `%(|%defaults, |%config)`, a `server` in `%config` replaces the whole `server` in `%defaults`,
+and any setting that only the defaults had is lost.  `&merge-hashes` keeps it:
+
 ```raku
 use _ <&merge-hashes>;
 
@@ -15,43 +18,27 @@ say %settings<server><port>; # OUTPUT: «8080»
 say %settings<colors>;       # OUTPUT: «(green)»
 ```
 
-(With `%(|%defaults, |%config)`, the second `server` would replace the first, and the host would be
-lost.)
+Later values win, except that two hashes under the same key are merged in the same way.  Lists
+aren't joined: the later one replaces the earlier one.
 
-There's one rule: hashes are merged from left to right and, where both sides have a hash for the same
-key, those two are merged in the same way; otherwise, the later value wins.  So a list replaces a list
-(nothing is joined), and an undefined value replaces a defined one.
+You can pass any number of hashes; if they're in an array, write `merge-hashes(|@layers)`.
 
-`&merge-hashes` takes any number of hashes.  If you have them in an array, slip them in:
-
-```raku
-use _ <&merge-hashes>;
-
-my @layers = { :1a }, { b => { :2c } }, { b => { :3d } };
-say merge-hashes(|@layers).raku; # OUTPUT: «{:a(1), :b(${:c(2), :d(3)})}»
-```
-
-Anything that isn't a hash is an error, including a list of pairs:
+**An undefined value wins too.**  So an option that wasn't given on the command line would wipe out
+its default, unless you leave it out:
 
 ```raku
 use _ <&merge-hashes>;
 
-my %config = :1a;
-try merge-hashes %config, %config.pairs;
-say $!.message; # OUTPUT: «merge-hashes takes only hashes, but argument 2 is of type Seq»
-```
+my %defaults = port => 80, host => 'localhost';
+my %options  = port => Int, host => 'example.com';   # no --port was given
 
-If an argument is a `Failure`, because the call that loads the configuration failed, `&merge-hashes`
-throws the error in it.
+say merge-hashes(%defaults, %options)<port>;                            # OUTPUT: «(Int)»
+say merge-hashes(%defaults, %options.grep(*.value.defined).Hash)<port>; # OUTPUT: «80»
+```
 
 ## Good to know
 
-  * The result is a new `Hash`, and so is every hash nested in it, so you can change them without
-    changing the hashes that you passed (which `&merge-hashes` doesn't change either).
-  * Other values are _not_ copied.  An array in the result is the same array as in the input, and so are
-    any hashes inside that array.
-  * A `Map` counts as a hash, and so does an object of a class that inherits from `Map` or `Hash`; both
-    become a plain `Hash` in the result.  A `Set`, `Bag`, `Mix` or `Pair` is a value like any other.
+  * The result and the hashes nested in it are new, so you can change them without changing the ones
+    that you passed.  Other values are _not_ copied: if you push to an array in the result, you
+    change the array in the input, and the same goes for a hash inside an array.
   * The keys of the result are strings, even if you pass a hash with keys of another type.
-  * A pair written directly in the call (`merge-hashes %config, port => 80`) is a named argument to Raku,
-    and an error here.  Write `{ port => 80 }`.
