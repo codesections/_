@@ -1,6 +1,6 @@
 use _ :Test;
 
-plan 80;
+plan 84;
 
 #| .is.not.like passes with regex
 { 5 + 11 }.is.not.like(/18/);
@@ -93,7 +93,12 @@ for <not true ok dies lives> -> $name {
     { $block.is."$name"(:message(/x/)) }.is.throws: :message(/message/) }
 for <eq like eqv deeply isa does can> -> $name {
     #| a method with one argument refuses a named one
-    { $block.is."$name"("x", :message(/x/)) }.is.throws: :message(/message/) }
+    { $block.is."$name"($name eq 'does' ?? Real !! "x", :message(/x/)) }.is.throws: :message(/message/) }
+for ('does', 'Real'), ('does', 5), ('isa', 5) -> ($name, $arg) {
+    #| .does refuses the name of a role, and .does and .isa an object
+    { $block.isn't."$name"($arg) }.is.throws: X::TypeCheck::Binding::Parameter }
+#| .isa takes Mu
+{ 5 }.is.isa(Mu);
 #| .cmp refuses a named argument
 { $block.is.cmp("==", 5, :message(/x/)) }.is.throws: :message(/message/);
 for <is isn't> -> $name {

@@ -32,10 +32,11 @@ class TestBlock {
         self!compare: &!block(), &op, exp, {"cmp({$op ~~ Str ?? $op.raku !! &op.name || '{ … }'}, {exp.raku})"} }
     method eqv(Mu \exp, *% ()) is test-assertion {
         self!compare: cached(&!block()), &[eqv], cached(exp), {"eqv({exp.raku})"} }
-    method isa(Mu \type, *% ()) is test-assertion {
+    # An object as the type or role is refused, since it would be checked against its own type instead
+    method isa(Mu \type where { !.defined || $_ ~~ Str }, *% ()) is test-assertion {
         my sub isa(Mu \a, Mu \b) { b ~~ Str:D ?? a.isa(b) !! Metamodel::Primitives.is_type(a, b) }
         self!compare: &!block(), &isa, type, {"isa({type.raku})"} }
-    method does(Mu \role, *% ()) is test-assertion {
+    method does(Mu \role where !*.defined, *% ()) is test-assertion {
         self!compare: &!block(), sub does(Mu \a, Mu \b) { a.does(b) }, role, {"does({role.raku})"} }
     method can(Str \name, *% ()) is test-assertion {
         self!compare: &!block(), sub can(Mu \a, \b) { a.^can(b) }, name, {"can({name.raku})"} }

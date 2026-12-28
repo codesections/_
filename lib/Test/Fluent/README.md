@@ -52,7 +52,7 @@ module that do not logically belong in a test chain: `&plan`, `&done-testing`, `
 * `.approx($expected)` - is the result approximately equal to the number?  Takes the same `:abs-tol`
   and `:rel-tol` as `is-approx`
 * `.isa(Type)`      - is the result of that type (or, given a `Str`, of a class with that name)?
-* `.does(Role)`     - does the result do that role?
+* `.does(Role)`     - does the result do that role?  (Takes the role itself, not its name)
 * `.can('name')`    - does the result have a method with that name?
 * `.dies`           - does the block throw an exception?
 * `.lives`          - does the block run without throwing one?  (As with `lives-ok`, returning a

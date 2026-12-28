@@ -3,13 +3,27 @@ use Test;
 # `_` promises that each sub-package is a single file of at most 70 lines with no dependencies.
 my $root     = $?FILE.IO.parent(2);
 my %provides = Rakudo::Internals::JSON.from-json($root.add('META6.json').slurp)<provides>;
-my $core     = set <Test NativeCall Telemetry>;
+my $core     = set <Test NativeCall Telemetry nqp experimental fatal soft strict variables worries>;
 
-plan %provides.elems;   # one for each sub-package, and one for META6.json
+plan 1 + %provides;   # one for each sub-package, one for META6.json, and one for the check itself
 
 sub modules(IO::Path $_) {
     .d ?? .dir(test => none('.', '..', '.precomp')).map(&modules).flat
        !! |(.resolve.Str if .extension eq 'rakumod') }
+
+#| What some code loads, wherever in a line it does.  (Text that only looks like it is included, except in
+#| a comment that has its line to itself: better a false alarm than a dependency that nobody sees.)
+sub loaded(Str $code) {
+    $code.subst(/^^ \h* '#' <!before '`'> \N*/, '', :g)
+         .comb(/<!after <[\w$@%&.:-]>> [use | need | require] \s+ <( [[\w+ [<['-]> \w+]*]+ % '::' || <['":$]> <-[\s;]>+] )>/) }
+
+is-deeply loaded(q:to/§/).List, <A B::C lower-case Test-Extra D E F "G.rakumod" ::('H')>, 'finds what a file loads';
+    use A; use B::C:ver<1>;
+    sub f { need lower-case }; BEGIN require Test-Extra <&x>;
+      # use Nothing; it is a comment
+    try require D; if 1 {use E}; my $use = 1; $x.use; &use-ok; EVAL 'use F';
+    require "G.rakumod"; require ::('H'); die "use .foo or \&bar instead";
+    §
 
 is-deeply modules($root.add: 'lib').sort.List, %provides.values.map({ $root.add($_).resolve.Str }).sort.List,
           'META6.json lists every module';
@@ -20,6 +34,6 @@ for %provides.sort.grep(*.key ne '_') -> (:key($name), :value($path)) {
         cmp-ok $file.lines.elems, '≤', 70, 'has no more than 70 lines';
         ok $file.sibling('README.md').s,   'has a README';
 
-        my @names = $file.lines.map({ ~$0 if /^ \h* [use|need] \h+ (<[A..Z]> \w* ['::' \w+]*) / });
-        is-deeply @names.grep(* ∉ $core).grep({ %provides{$_}:!exists && $_ ne 'MONKEY' }).List, (),
+        my @names = loaded($file.slurp);
+        is-deeply @names.grep({ $_ ∉ $core ∪ %provides.keys && !/^ [v6 | MONKEY] >> / }).List, (),
                   'depends only on core modules and other _ files' }}
