@@ -2,7 +2,7 @@ use Test;
 
 plan 5;
 my Str @exported-fns = <&wrap-words &dbg &choose &paragraphs &term:<&_>
-                       &retry &memoize &align-columns &did-you-mean>;
+                       &retry &memoize &align-columns &did-you-mean &output-of>;
 
 subtest "Can use _ ok", {
     use-ok      '_',                    "Full import works";
@@ -16,6 +16,7 @@ subtest "Can use _ ok", {
     ok MY::<&memoize>,       'use _ provides &memoize';
     ok MY::<&align-columns>, 'use _ provides &align-columns';
     ok MY::<&did-you-mean>,  'use _ provides &did-you-mean';
+    ok MY::<&output-of>,     'use _ provides &output-of';
 }
 
 subtest "Selective imports of single fn", {
