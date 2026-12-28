@@ -1,0 +1,50 @@
+use Test;
+use Pattern::Match;
+use MONKEY-SEE-NO-EVAL;
+
+# If `choose` says that one signature shadows another, every topic that the second accepts must be one that the
+# first accepts too: otherwise it rejects a correct program.  This tests that on random signatures and topics.
+role Shape { }
+class Square does Shape { has $.side = 5 }
+class Alien is Mu does Shape { }
+subset Even of Int where * %% 2;
+subset Figure of Shape;
+
+my $seed = %*ENV<LOWBAR_SEED> // (^10⁹).pick;
+srand $seed.Int;
+
+my @required = '$', '$', 'Mu $', 'Any $', 'Cool $', 'Int $', 'Int $', 'Int:D $', 'Int:U $', 'int $', 'Str $', 'Numeric $',
+               'Regex $', 'Shape $', 'Square $', 'Figure $', 'Even $', 'IO() $', '$ is rw', '5', '5', '6', '"a"',
+               '"5"', '1.5', '$ where 5', 'Int $ where * > 5', '@', 'Int @', 'Positional $', '%', '&', '$ ($)', '$ ($?, $?)',
+               '$ (:side($), |)';
+my @optional = '$?', '$?', 'Int $?', 'Any $?', '$ = 1', '::T $, T $';
+my @named    = ':$x', ':$x!', 'Int :$x', 'Int :$x!', '5 :$x!', ':$x where 5', ':$x ($?)', ':x(:$y)', ':x(:$y)!',
+               ':$y', ':$y!', 'Int :$y', ':@y', ':$x!, :$y!', ':$x, Int :$y';
+my @rest     = '*@', '+@', '**@', '*@ where .elems > 1', '*%', '*@, *%', '*% where .elems > 1',
+               '|', '|', '| where .elems > 1', '| ($?)';
+sub random-signature { (|@required.roll((0, 1, 1, 2).pick), |@optional.roll((0, 0, 1).pick),
+                        |@named.roll(2.rand.Int), |@rest.roll(2.rand.Int)).join(', ') }
+
+my @values = 5, 5, 6, 7, 2⁷⁰, 1.5, 'a', '5', <5>, Int, Str, Any, Mu, Square.new, Square, Alien.new, X::AdHoc.new, Date.today,
+             /a/, &say, (1, 2), (5,), (), [1, 2], Array[Int].new(1), {:5x}, :5x.Pair, 1 .. 3, Nil;
+sub random-topic { Capture.new: :list(@values.roll((0, 1, 1, 2, 3).pick)),
+                                :hash(<x y z>.pick((0, 0, 1, 2).pick).map({ $_ => @values.pick }).Hash) }
+
+plan 2;
+my @signatures = (random-signature() xx 50).unique;
+my &branches   = EVAL "sub \{ {@signatures.map({ "-> $_ \{ }" }).join(', ')} }";
+my @branches   = branches;
+my @topics     = random-topic() xx 250;
+my @accepted   = @branches.map: -> &fn { (^@topics).grep({ quietly try &fn.cando(@topics[$_]) }).Set }
+
+my ($shadowed, @wrong);
+for ^@branches X ^@branches -> ($prior, $cur) {
+    try choose :on(\(|(0 xx 9), :none)), @branches[$prior], @branches[$cur];
+    next unless $! ~~ X::PatternMatch::Unreachable;
+    $shadowed++;
+    with (@accepted[$cur] (-) @accepted[$prior]).keys.head {
+        @wrong.push: "(@signatures[$prior]) doesn't shadow (@signatures[$cur]): @topics[$_].raku()" }}
+
+ok $shadowed > 20, 'many random signatures shadow another';
+is @wrong.join("\n"), '', 'no branch called unreachable accepts a topic that the prior one rejects'
+    or diag "To repeat this, set LOWBAR_SEED=$seed";

@@ -84,10 +84,10 @@ given Date.new: '2021-12-11' {
 # OUTPUT: «The pattern␤ ($ (Int :$month where { ... }, Int :$day where { ... }, |)) ␤will never be matched because it is entirely shadowed by the prior pattern␤ (|)␤»
 ```
 
-This detection can't catch everything.  In particular, it doesn't know what a `where` clause accepts:
-it won't tell you that `-> $ where 400..500` shadows `-> 404`.
-It also never reports a
-block that coerces a parameter, such as `-> Int() $`.
+This detection can't catch everything: `&choose` throws that error only when it is certain that the prior
+pattern accepts everything the later one does.  In particular, it doesn't know what a `where` clause, a
+coercion (`Int() $`) or a destructuring sub-signature (`$ ($a, $b)`) accepts.  So it won't tell you that
+`-> $ where 400..500` shadows `-> 404`, or that you wrote `-> $ ($a, $b)` twice.
 
 `&choose` will also throw an error if the topic does not match any of the cases.  If you want to
 allow non-matching input, you can set a default pattern with `-> |` (as in the prior example).

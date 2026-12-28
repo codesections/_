@@ -42,7 +42,7 @@ subtest "What happens in a branch reaches the caller", {
     nok $ran, 'no branch runs if another branch is unreachable'; }
 
 subtest "Shadowing", {
-    plan 25;
+    plan 36;
     sub shadowed(&code, $name) { throws-like &code, X::PatternMatch::Unreachable, $name }
     shadowed { choose :on(1), -> Int $ { }, -> Int $ where 5 { }  }, 'type, then its where clause';
     shadowed { choose :on(1), -> 'a' { }, -> 'a' { }              }, 'the same literal twice';
@@ -70,6 +70,21 @@ subtest "Shadowing", {
     is (choose :on((1,)), -> $a, $b { 1 }, -> $a, $b? { 2 }),                2, 'required, then optional positional';
     is (choose :on((1,)), -> $a, $b { 1 }, -> $a, *@b { 2 }),                2, 'required positional, then slurpy';
     is (choose :on((1, 2, 3, 4)), -> $a, $b?, $c? { 1 }, -> Int $a, *@b { 2 }), 2, 'optional positionals, then slurpy';
+
+    role Shape { }
+    class Square does Shape { }
+    multi sub of-int(Int $) { 1 }
+    is (choose :on(5),   -> Str $ { 1 }, -> 5 { 2 }),                        2, 'Str, then a number';
+    is (choose :on((5, 6)), -> Int $, Str $ { 1 }, -> 5, 6 { 2 }),           2, 'Str, then a number, as the second of two';
+    is (choose :on(5),   -> Regex $ { 1 }, -> $ { 2 }),                      2, 'Regex, then anything';
+    is (choose :on((1, 'a')), -> ::T $, T $ { 1 }, -> $, $ { 2 }),           2, 'type capture, then anything';
+    is (choose :on(5),   -> $ (:$month, |) { 1 }, -> $ { 2 }),               2, 'optional parts, then anything';
+    is (choose :on(X::AdHoc.new), -> Int() $ { 1 }, -> Exception $ { 2 }),   2, 'coercion, then what it cannot coerce';
+    is (choose :on((:1x, :2y)), -> :$x, *@ { 1 }, -> :$x!, | { 2 }),         2, 'one name, then also any others';
+    is (choose :on(Square.new), -> Cool $ { 1 }, -> Shape $ { 2 }),          2, 'Cool, then a role';
+    is (choose :on('a'), -> Int $? { 1 }, -> *@ { 2 }),                      2, 'optional Int, then any arguments';
+    is (choose :on('a'), &of-int, -> Str $ { 2 }),                           2, 'multi, whose proto has the signature (|)';
+    shadowed { choose :on(1), -> Shape $ { }, -> Square $ { }     }, 'role, then a class that does it';
 
     try choose :on(1), -> Int $first { }, -> Int $second { };
     ok $!.prior.gist.contains('first') && $!.shadowed.gist.contains('second'), 'the error says which one is prior'; }
