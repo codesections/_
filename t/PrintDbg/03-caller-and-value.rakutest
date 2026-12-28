@@ -1,0 +1,91 @@
+use Test;
+use _;
+plan 6;
+
+#| Run the code and return what it prints to STDERR
+sub printed(&code) {
+    my $txt = '';
+    { my $*ERR = class { method print(*@a) { $txt ~= @a.join }
+                         method printf(|c) { $txt ~= sprintf(|c) } }.new;
+      code }
+    $txt }
+
+subtest 'Reports the file and line of the caller', {
+    my $here = $?FILE.IO.basename;
+    my $x    = 5;
+    my &from-lowbar   = { use _ <&dbg>;    dbg 1 };  my $lowbar-line   = $?LINE;
+    my &from-printdbg = { use Print::Dbg;  dbg 1 };  my $printdbg-line = $?LINE;
+    for 'a statement'              => ($?LINE, { dbg(1); Nil }),
+        'nested in an expression'  => ($?LINE, { my $ = 1 + (2 × dbg(1)) }),
+        'nested in a call'         => ($?LINE, { abs(dbg(1)) }),
+        'a block in map'           => ($?LINE, { (1,).map({ dbg($_) }).eager }),
+        'a block in a lazy map'    => ($?LINE, { my @a = (1,).map({ dbg($_) }) }),
+        'method form'              => ($?LINE, { $x.&dbg }),
+        'method form with args'    => ($?LINE, { $x.&dbg(2) }),
+        'several args'             => ($?LINE, { dbg($x, 2) }),
+        'no args'                  => ($?LINE, { dbg() }),
+        'a hyper'                  => ($?LINE, { (1,)».&dbg }),
+        'a start block'            => ($?LINE, { my $err = $*ERR; await start { my $*ERR = $err; dbg(1) } }),
+        'imported with use _'      => ($lowbar-line,   &from-lowbar),
+        'imported from Print::Dbg' => ($printdbg-line, &from-printdbg)
+    -> (:key($style), :value(($line, &code))) {
+        printed(&code).&like: /^ "[$here:" ' '? $line '] ' /, $style }
+
+    printed({ (1,).map(&dbg).eager
+            }).&like: /^ "[$here:" ' '? \d+ '] 1' /, '&dbg passed to map does not report a file of Rakudo';
+    printed({ my $err = $*ERR; await Promise.start({ my $*ERR = $err; (1,).map(&dbg).eager })
+            }).&like: /^ "[$here:" /,            '… nor in another thread';
+}
+
+subtest 'Still works without a caller to report', {
+    # In a program of its own, since a new thread writes to the real STDERR
+    my $code = 'use Print::Dbg; print await Promise.kept(4).then(&dbg).then({ "done" })';
+    my $proc = run $*EXECUTABLE, '-I', $?FILE.IO.parent(3), '-e', $code, :out, :err;
+    is $proc.out.slurp(:close), 'done',                       'It does not die';
+    like $proc.err.slurp(:close), /^ '[unknown caller] Promise'/, 'and it prints the value';
+}
+
+subtest 'Names variables, and only variables', {
+    my class Named { has $.name }
+    my &body = *.subst(/^ '[' .*? '] '/).chomp;
+    my $i = 42;  my @a = 1, 2;  my %h = :1a;
+    body(printed { dbg($i) }).&is:           'Int $i = 42',           'Scalar';
+    body(printed { dbg(@a) }).&is:           'Array @a = [1, 2]',     'Array';
+    body(printed { dbg(%h) }).&is:           'Hash %h = {:a(1)}',     'Hash';
+    body(printed { dbg($ = 1) }).&is:        'Int $ = 1',             'Anonymous scalar';
+    body(printed { dbg($ = 1, 5) }).&is:     '(Int $=1, 5)',          'Anonymous scalar in a list';
+    body(printed { dbg([1, 2]) }).&is:       '[1, 2]',                'An array without a name';
+    body(printed { dbg() }).&is:             '()',                    'No arguments';
+    body(printed { dbg(Nil) }).&is:          'Nil',                   'Nil';
+    body(printed { dbg(Named.new(:name<Bob>)) }).&is:
+                                             'Named.new(name => "Bob")', q[An object's own name];
+}
+
+subtest 'Returns its argument unchanged', {
+    my ($i, @a) = 1;
+    printed { dbg($i)++ };
+    $i.&is: 2,                                                 'A container can still be assigned to';
+    printed { dbg($i, 5)[0]++ };
+    $i.&is: 3,                                                 '… also in a list';
+    printed { ok dbg(@a) =:= @a,                               'An array is the same array' };
+    printed { is-deeply dbg((1..3).map(* + 1)).List, (2, 3, 4), 'A Seq can still be read' };
+    printed { is-deeply dbg((1..∞).map(* + 1)).head(2).List, (2, 3), 'A lazy Seq can too' };
+    printed { ok dbg(Int) === Int,                             'A type object' };
+    printed { ok dbg(Mu) =:= Mu,                               'Mu' };
+    printed { ok dbg(Nil) =:= Nil,                             'Nil' };
+    printed { is-deeply dbg(), (),                             'No arguments give an empty list' };
+}
+
+subtest 'Junctions are neither threaded nor listed', {
+    my $junction;
+    printed({ $junction := dbg(any(1, 2)) }).&like: / '] any(1, 2)' \n $/, 'Printed once';
+    cmp-ok $junction.WHAT, '=:=', Junction,                                'Returned as a Junction';
+}
+
+subtest 'A Failure stays unhandled', {
+    my $failure;
+    printed({ $failure := dbg(Failure.new('oops')); Nil }).&like: /oops/, 'Printed';
+    isa-ok $failure, Failure;
+    nok $failure.handled,                                          'Not marked as handled';
+    $failure.so;
+}
