@@ -1,0 +1,17 @@
+use Test;
+
+plan 2;
+subtest "Importing with 'use'", {
+    { use _;
+      &spurt-atomically.&isa-ok: Code, "_ exports \&spurt-atomically" }
+    { use _ <&spurt-atomically>;
+      &spurt-atomically.&isa-ok: Code, "_ allows selective use of \&spurt-atomically" }
+    { use File::Atomic;
+      &spurt-atomically.&isa-ok: Code, "File::Atomic exports \&spurt-atomically" }
+}
+
+
+subtest "Importing with 'require'", {
+    { require File::Atomic;
+      &File::Atomic::spurt-atomically.&isa-ok: Code, "File::Atomic exposes \&File::Atomic::spurt-atomically" }
+}

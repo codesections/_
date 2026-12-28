@@ -14,6 +14,8 @@
       "Print::Dbg": "lib/Print/Dbg/Dbg.rakumod",
       "Pattern::Match": "lib/Pattern/Match/Match.rakumod",
       "Control::Retry": "lib/Control/Retry/Retry.rakumod",
+      "File::Atomic": "lib/File/Atomic/Atomic.rakumod",
+      "File::Temporary": "lib/File/Temporary/Temporary.rakumod",
       "Function::Memoize": "lib/Function/Memoize/Memoize.rakumod",
       "Proc::Output": "lib/Proc/Output/Output.rakumod",
       "Self::Recursion": "lib/Self/Recursion/Recursion.rakumod",

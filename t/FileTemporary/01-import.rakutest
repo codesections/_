@@ -1,0 +1,18 @@
+use Test;
+
+plan 2;
+subtest "Importing with 'use'", {
+    { use _;
+      &with-tempdir.&isa-ok: Code, "_ exports \&with-tempdir" }
+    { use _ <&with-tempdir>;
+      &with-tempdir.&isa-ok: Code, "_ allows selective use of \&with-tempdir" }
+    { use File::Temporary;
+      &with-tempdir.&isa-ok: Code, "File::Temporary exports \&with-tempdir" }
+}
+
+
+subtest "Importing with 'require'", {
+    { require File::Temporary;
+      &File::Temporary::with-tempdir.&isa-ok: Code, "File::Temporary exposes \&File::Temporary::with-tempdir";
+      nok File::Temporary::<&delete-tree>:exists,   "… and keeps the removal of trees to itself" }
+}

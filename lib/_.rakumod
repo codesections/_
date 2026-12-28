@@ -3,6 +3,8 @@ need Self::Recursion:ver<0.0.3+>:auth<zef:codesections>;
 need Print::Dbg:ver<0.0.3+>:auth<zef:codesections>;
 need Pattern::Match:ver<0.0.3+>:auth<zef:codesections>;
 need Control::Retry:ver<0.0.3+>:auth<zef:codesections>;
+need File::Atomic:ver<0.0.3+>:auth<zef:codesections>;
+need File::Temporary:ver<0.0.3+>:auth<zef:codesections>;
 need Function::Memoize:ver<0.0.3+>:auth<zef:codesections>;
 need Proc::Output:ver<0.0.3+>:auth<zef:codesections>;
 need Text::Align:ver<0.0.3+>:auth<zef:codesections>;
@@ -18,6 +20,8 @@ my constant @default-export-pairs = ('&term:<&_>'     => &Self::Recursion::term:
                                      '&dbg'           => &Print::Dbg::dbg,
                                      '&choose'        => &Pattern::Match::choose,
                                      '&retry'         => &Control::Retry::retry,
+                                     '&spurt-atomically' => &File::Atomic::spurt-atomically,
+                                     '&with-tempdir'  => &File::Temporary::with-tempdir,
                                      '&memoize'       => &Function::Memoize::memoize,
                                      '&output-of'     => &Proc::Output::output-of,
                                      '&align-columns' => &Text::Align::align-columns,
