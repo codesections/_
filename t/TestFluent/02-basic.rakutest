@@ -1,6 +1,6 @@
 use _ :Test;
 
-plan 60;
+plan 80;
 
 #| .is.not.like passes with regex
 { 5 + 11 }.is.not.like(/18/);
@@ -86,6 +86,32 @@ sub failing { fail X::Mine.new }
 { { 1 }.isn't.fails }.is.throws: :message(/ambiguous/);
 #| an unknown operator is an error
 { { 1 }.isn't.cmp('no-such-op', 2) }.is.dies;
+# A named argument that does nothing must not look like a check that passed
+my $block = { 5 };
+for <not true ok dies lives> -> $name {
+    #| a method without arguments refuses a named one
+    { $block.is."$name"(:message(/x/)) }.is.throws: :message(/message/) }
+for <eq like eqv deeply isa does can> -> $name {
+    #| a method with one argument refuses a named one
+    { $block.is."$name"("x", :message(/x/)) }.is.throws: :message(/message/) }
+#| .cmp refuses a named argument
+{ $block.is.cmp("==", 5, :message(/x/)) }.is.throws: :message(/message/);
+for <is isn't> -> $name {
+    #| a pair without parentheses is a named argument, not an expected value
+    { $block."$name"(a => 2) }.is.throws: X::Multi::NoMatch;
+    #| .is and .isn't refuse a named argument after the expected value
+    { $block."$name"(5, :foo) }.is.throws: X::Multi::NoMatch }
+#| a pair in parentheses is an expected value
+{; (a => 1) }.is((a => 1));
+
+# With a comment, the expected value is not turned into a description, which could be slow or die
+class Unprintable { method raku { die "no .raku" } }
+my $unprintable = Unprintable.new;
+#| .eqv passes with an expected value that has no .raku
+{ $unprintable }.is.eqv($unprintable);
+#| .cmp passes with an expected value that has no .raku
+{ $unprintable }.is.cmp("===", $unprintable);
+
 #| a misspelt tolerance is an error
 { { 1 }.is.approx(2, :tolerance(5)) }.is.dies;
 

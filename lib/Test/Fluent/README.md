@@ -85,7 +85,8 @@ plan 8;
 ```
 
 A test without a `#|` comment is described by its chain.  The output of the code above includes, for
-example, `ok 3 - is.cmp("<", 10)`.
+example, `ok 3 - is.cmp("<", 10)`.  Describe a test with a `#|` comment if its expected value is
+large, since the whole value would otherwise be in the output.
 
 Some details to be aware of:
 
@@ -96,5 +97,7 @@ Some details to be aware of:
   these, and "doesn't throw `X::Foo`" could mean that the block lives or that it throws something
   else.  Write `.isn't.cmp('≅', …)` (which compares within `$*TOLERANCE`, by default much stricter than
   `.approx`), `.is.lives` or `.isn't.isa(Failure)`.
+* A named argument that a method does not take is an error.  To expect a `Pair`, put it in parentheses:
+  `{ $pair }.is((a => 1))`.
 * Raku reads `{ %hash }` and `{ a => 1 }` as a `Hash`, not as a `Block`.  Begin the block with a
   semicolon to test one: `{; %hash }.is.eqv(%expected)`.
