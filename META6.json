@@ -14,6 +14,7 @@
       "Print::Dbg": "lib/Print/Dbg/Dbg.rakumod",
       "Pattern::Match": "lib/Pattern/Match/Match.rakumod",
       "Control::Retry": "lib/Control/Retry/Retry.rakumod",
+      "File::Walk": "lib/File/Walk/Walk.rakumod",
       "Function::Memoize": "lib/Function/Memoize/Memoize.rakumod",
       "Self::Recursion": "lib/Self/Recursion/Recursion.rakumod",
       "Text::Wrap": "lib/Text/Wrap/Wrap.rakumod",

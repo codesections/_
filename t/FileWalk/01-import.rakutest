@@ -1,0 +1,17 @@
+use Test;
+
+plan 2;
+subtest "Importing with 'use'", {
+    { use _;
+      &find-files.&isa-ok: Code, "_ exports \&find-files" }
+    { use _ <&find-files>;
+      &find-files.&isa-ok: Code, "_ allows selective use of \&find-files" }
+    { use File::Walk;
+      &find-files.&isa-ok: Code, "File::Walk exports \&find-files" }
+}
+
+
+subtest "Importing with 'require'", {
+    { require File::Walk;
+      &File::Walk::find-files.&isa-ok: Code, "File::Walk exposes \&File::Walk::find-files" }
+}
