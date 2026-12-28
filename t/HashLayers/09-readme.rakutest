@@ -1,0 +1,4 @@
+use _ :Test;
+
+plan 1;
+subtest 'README examples', { doctest $?FILE.IO.parent(3).add('lib/Hash/Layers/README.md') }

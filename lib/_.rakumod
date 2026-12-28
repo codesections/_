@@ -5,7 +5,10 @@ need Pattern::Match:ver<0.0.3+>:auth<zef:codesections>;
 need Control::Retry:ver<0.0.3+>:auth<zef:codesections>;
 need File::Atomic:ver<0.0.3+>:auth<zef:codesections>;
 need File::Temporary:ver<0.0.3+>:auth<zef:codesections>;
+need File::Walk:ver<0.0.3+>:auth<zef:codesections>;
 need Function::Memoize:ver<0.0.3+>:auth<zef:codesections>;
+need Hash::Layers:ver<0.0.3+>:auth<zef:codesections>;
+need List::Adjacent:ver<0.0.3+>:auth<zef:codesections>;
 need Proc::Output:ver<0.0.3+>:auth<zef:codesections>;
 need Text::Align:ver<0.0.3+>:auth<zef:codesections>;
 need Text::Paragraphs:ver<0.0.3+>:auth<zef:codesections>;
@@ -16,18 +19,21 @@ need Test::Doctest::Markdown:ver<0.0.3+>:auth<zef:codesections>;
 
 my constant &_ = &Self::Recursion::term:<&_>;
 
-my constant @default-export-pairs = ('&term:<&_>'     => &Self::Recursion::term:<&_>,
-                                     '&dbg'           => &Print::Dbg::dbg,
-                                     '&choose'        => &Pattern::Match::choose,
-                                     '&retry'         => &Control::Retry::retry,
+my constant @default-export-pairs = ('&term:<&_>'        => &Self::Recursion::term:<&_>,
+                                     '&dbg'              => &Print::Dbg::dbg,
+                                     '&choose'           => &Pattern::Match::choose,
+                                     '&retry'            => &Control::Retry::retry,
                                      '&spurt-atomically' => &File::Atomic::spurt-atomically,
-                                     '&with-tempdir'  => &File::Temporary::with-tempdir,
-                                     '&memoize'       => &Function::Memoize::memoize,
-                                     '&output-of'     => &Proc::Output::output-of,
-                                     '&align-columns' => &Text::Align::align-columns,
-                                     '&paragraphs'    => &Text::Paragraphs::paragraphs,
-                                     '&did-you-mean'  => &Text::Suggest::did-you-mean,
-                                     '&wrap-words'    => &Text::Wrap::wrap-words);
+                                     '&with-tempdir'     => &File::Temporary::with-tempdir,
+                                     '&find-files'       => &File::Walk::find-files,
+                                     '&memoize'          => &Function::Memoize::memoize,
+                                     '&merge-hashes'     => &Hash::Layers::merge-hashes,
+                                     '&group-adjacent'   => &List::Adjacent::group-adjacent,
+                                     '&output-of'        => &Proc::Output::output-of,
+                                     '&align-columns'    => &Text::Align::align-columns,
+                                     '&paragraphs'       => &Text::Paragraphs::paragraphs,
+                                     '&did-you-mean'     => &Text::Suggest::did-you-mean,
+                                     '&wrap-words'       => &Text::Wrap::wrap-words);
 
 my constant @test-fluent-exports = <&plan &done-testing &subtest &diag &todo &skip &skip-rest &pass &flunk
                                     &bail-out &use-ok &eval-dies-ok &eval-lives-ok>;

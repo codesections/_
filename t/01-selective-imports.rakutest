@@ -2,7 +2,8 @@ use Test;
 
 plan 5;
 my Str @exported-fns = <&wrap-words &dbg &choose &paragraphs &term:<&_>
-                       &retry &memoize &align-columns &did-you-mean &output-of>;
+                       &retry &memoize &align-columns &did-you-mean &output-of
+                       &with-tempdir &spurt-atomically &find-files &group-adjacent &merge-hashes>;
 
 subtest "Can use _ ok", {
     use-ok      '_',                    "Full import works";
@@ -17,6 +18,11 @@ subtest "Can use _ ok", {
     ok MY::<&align-columns>, 'use _ provides &align-columns';
     ok MY::<&did-you-mean>,  'use _ provides &did-you-mean';
     ok MY::<&output-of>,     'use _ provides &output-of';
+    ok MY::<&with-tempdir>, 'use _ provides &with-tempdir';
+    ok MY::<&spurt-atomically>, 'use _ provides &spurt-atomically';
+    ok MY::<&find-files>, 'use _ provides &find-files';
+    ok MY::<&group-adjacent>, 'use _ provides &group-adjacent';
+    ok MY::<&merge-hashes>, 'use _ provides &merge-hashes';
 }
 
 subtest "Selective imports of single fn", {

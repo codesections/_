@@ -81,9 +81,21 @@ the `README` file in its directory.
     [README](https://github.com/codesections/_/blob/main/lib/File/Temporary/README.md);
     [src](https://github.com/codesections/_/blob/main/lib/File/Temporary/Temporary.rakumod)
 
+  * `File::Walk` - provides a `find-files` function that lists the files in a directory and all those below it.
+    [README](https://github.com/codesections/_/blob/main/lib/File/Walk/README.md);
+    [src](https://github.com/codesections/_/blob/main/lib/File/Walk/Walk.rakumod)
+
   * `Function::Memoize` - provides a `memoize` function that remembers the results of a slow function.
     [README](https://github.com/codesections/_/blob/main/lib/Function/Memoize/README.md);
     [src](https://github.com/codesections/_/blob/main/lib/Function/Memoize/Memoize.rakumod)
+
+  * `Hash::Layers` - provides a `merge-hashes` function that merges nested hashes, such as defaults and settings.
+    [README](https://github.com/codesections/_/blob/main/lib/Hash/Layers/README.md);
+    [src](https://github.com/codesections/_/blob/main/lib/Hash/Layers/Layers.rakumod)
+
+  * `List::Adjacent` - provides a `group-adjacent` function that splits a list into runs of neighbors with the same key.
+    [README](https://github.com/codesections/_/blob/main/lib/List/Adjacent/README.md);
+    [src](https://github.com/codesections/_/blob/main/lib/List/Adjacent/Adjacent.rakumod)
 
   * `Pattern::Match` - pattern match with Raku's full destructuring from signature
     binding. [README](https://github.com/codesections/_/blob/main/lib/Pattern/Match/README.md); [src](https://github.com/codesections/_/blob/main/lib/Pattern/Match/Match.rakumod)

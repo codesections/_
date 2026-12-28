@@ -1,0 +1,17 @@
+use Test;
+
+plan 2;
+subtest "Importing with 'use'", {
+    { use _;
+      &merge-hashes.&isa-ok: Code, "_ exports \&merge-hashes" }
+    { use _ <&merge-hashes>;
+      &merge-hashes.&isa-ok: Code, "_ allows selective use of \&merge-hashes" }
+    { use Hash::Layers;
+      &merge-hashes.&isa-ok: Code, "Hash::Layers exports \&merge-hashes" }
+}
+
+
+subtest "Importing with 'require'", {
+    { require Hash::Layers;
+      &Hash::Layers::merge-hashes.&isa-ok: Code, "Hash::Layers exposes \&Hash::Layers::merge-hashes" }
+}
