@@ -6,10 +6,12 @@ subtest "Importing with 'use'", {
       &output-of.&isa-ok: Code, "_ exports \&output-of" }
     { use _ <&output-of>;
       &output-of.&isa-ok: Code, "_ allows selective use of \&output-of";
-      isa-ok Proc::Output::Failed, Exception, "… and makes Proc::Output::Failed available";
-      isa-ok Proc::Async.new('x'), Proc::Async, "… and leaves the core's Proc::Async alone" }
+      isa-ok X::ProcOutput::Failed, Exception, "… and makes X::ProcOutput::Failed available";
+      isa-ok Proc::Async.new('x'), Proc::Async, "… and leaves the core's Proc::Async alone";
+      isa-ok X::AdHoc, Exception, "… and the core's X:: classes" }
     { use Proc::Output;
-      &output-of.&isa-ok: Code, "Proc::Output exports \&output-of" }
+      &output-of.&isa-ok: Code, "Proc::Output exports \&output-of";
+      isa-ok X::ProcOutput::Failed, Exception, "… and X::ProcOutput::Failed" }
 }
 
 

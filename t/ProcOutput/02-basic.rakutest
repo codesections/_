@@ -31,7 +31,7 @@ subtest "Output that isn't UTF-8", {
     is-deeply raku-output('$*OUT.write: $*IN.slurp(:bin)', :in($output)), $output, "It can be another command's :in";
 
     given error { raku-output '$*ERR.write: Blob.new(97, 255); exit 1' } {
-        isa-ok $_, Proc::Output::Failed,                          "Such a STDERR doesn't hide the failure";
+        isa-ok $_, X::ProcOutput::Failed,                          "Such a STDERR doesn't hide the failure";
         is-deeply .err.encode('utf8-c8').list, (97, 255),         "… and is kept in the same way" }}
 
 subtest "The command", {
@@ -41,6 +41,10 @@ subtest "The command", {
     my @command = $*EXECUTABLE, '-e', 'print 42';
     is output-of(@command), '42', "The command can be an array";
     throws-like { raku-output 'print 1', "a\0b" }, Exception, "A NUL character is an error", message => /NUL/;
+    throws-like { raku-output 'print 1', $_ }, Exception, "… and so is an undefined argument, {.raku}",
+                message => /'undefined argument (' $(.raku) ')'/ for Any, Str;
+    throws-like { raku-output 'print 1', Failure.new('no such file') }, X::AdHoc, message => 'no such file',
+                "A Failure keeps its own error";
     throws-like { output-of }, Exception, "No command is an error", message => /command/;
     my @none;
     throws-like { output-of @none, :in<x> }, Exception, "… and so is an empty array", message => /command/ }
@@ -80,11 +84,12 @@ subtest ":cwd and :env", {
 
 subtest "Failure", {
     given error { raku-output 'print "out"; $*ERR.print("went wrong\n"); exit 3', 'a b' } {
-        isa-ok $_, Proc::Output::Failed, "A non-zero exit throws";
+        isa-ok $_, X::ProcOutput::Failed, "A non-zero exit throws";
         is-deeply .command, (my Str @ = ~$*EXECUTABLE, '-e', 'print "out"; $*ERR.print("went wrong\n"); exit 3', 'a b'),
                                          ".command";
         is-deeply .exitcode, 3,          ".exitcode";
         is-deeply .signal, 0,            ".signal";
+        is .out, 'out',                  ".out";
         is .err.lines, 'went wrong',     ".err";
         like .message, /'exited with code 3'/, "The message has the exit code";
         like .message, /' -e ' .* '"a b"`'/,   "… the command, with quotes where they're needed";
@@ -96,15 +101,17 @@ subtest "A command that can't be started", {
     for \('lowbar-no-such-program', 'x'), \('lowbar-no-such-program', 'x', :in('i' x $big)),
         \(''), \($*EXECUTABLE, '-e', '1', :cwd($*TMPDIR.add: 'lowbar-no-such-dir')) -> $args {
         given error { in-time { output-of |$args } } {
-            isa-ok $_, Proc::Output::Failed, "{$args.list.head.raku} throws";
+            isa-ok $_, X::ProcOutput::Failed, "{$args.list.head.raku} throws";
             is-deeply (.exitcode, .signal), (-1, 0),   "… with exit code -1";
             ok .err,                                   "… and a reason";
-            like .message, /"couldn't be started:\n"/, "… and says so" }}}
+            like .message, /"couldn't be started:\n"/, "… and says so" }}
+    like error({ raku-output '1', :cwd($*TMPDIR.add: 'lowbar-no-such-dir') }).err, /'no directory' .* 'lowbar-no-such-dir'/,
+         "If it's the :cwd that doesn't exist, the reason says that" }
 
 subtest "A signal", {
     if $*DISTRO.is-win { skip "Windows has no signals" }
     else { given error { raku-output 'note "bye"; run "kill", "-KILL", ~$*PID; sleep 60' } {
-               isa-ok $_, Proc::Output::Failed,           "A killed command throws";
+               isa-ok $_, X::ProcOutput::Failed,           "A killed command throws";
                is-deeply (.exitcode, .signal), (0, 9),    "… with the signal";
                like .message, /'killed by signal 9' .* 'bye'/, "… also in the message" }}}
 
