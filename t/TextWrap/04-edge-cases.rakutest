@@ -1,6 +1,6 @@
 use Test;
 use _;
-plan 8;
+plan 9;
 
 subtest "One long line with :length (issue #12)", {
     my $line = "We the People of the United States, in Order to form a more perfect Union, establish "
@@ -47,6 +47,14 @@ subtest ":prefix and :indent with several paragraphs", {
     wrap-words($list, :prefix('# ')).&is: "# - a b\n\n#   - c d\n\n# last\n",      "Keeps the levels of a list";
     wrap-words($list, :indent(2)   ).&is: "  - a b\n\n    - c d\n\n  last\n",      "The same with :indent";
     wrap-words("a\n\nb c", :keep-newlines, :prefix('# ')).&is: "# a\n\n# b c",     "Keeps blank lines";
+}
+
+subtest ":reflow-all ignores the indentation of every line", {
+    my $list = "  To do:\n    * buy milk and eggs\n    * sleep well\nand so on for ever\n";
+    wrap-words($list, :reflow-all, :length(16)).&is:
+        "To do: * buy\nmilk and eggs *\nsleep well and\nso on for ever\n", "Gives one flush block";
+    wrap-words($list, :reflow-all, :length(18), :prefix('# ')).&is:
+        "# To do: * buy\n# milk and eggs *\n# sleep well and\n# so on for ever\n", "Adds only the :prefix";
 }
 
 subtest "Digits at the start of a line", {

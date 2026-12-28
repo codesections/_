@@ -100,7 +100,8 @@ say wrap-words($text, :length(14), :reflow-all);
 ```
 
 As this shows, the lines of a paragraph after its first are indented like its second line was; if it
-had only one line, they are indented like that one.
+had only one line, they are indented like that one.  This does not apply to `:reflow-all`, which
+removes the indentation of every line.
 
 ## Limits
 

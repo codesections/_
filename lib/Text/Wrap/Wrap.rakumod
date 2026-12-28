@@ -11,7 +11,7 @@ multi wrap-words( Str $_, Int :length($max-len)=80, Int :$indent=0, Str :$prefix
     my $text = .subst: /^ [\h* \n]+/;   # leading blank lines; the first paragraph keeps its indentation
     join '', map {.&wrap-paragraph(:$max-len:$prefix)},
         do if $keep-newlines { $text.lines(:!chomp) }
-        elsif $reflow-all    { $text.trim-leading }
+        elsif $reflow-all    { $text.trim-leading.subst: /\n <( \h+/, '', :g }
         else                 { $text.&paragraphs(:!chomp) }   # the same as :keep-paragraphs
 }
 
