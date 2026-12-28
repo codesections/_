@@ -1,0 +1,4 @@
+use _ :Test;
+
+doctest $?FILE.IO.parent(3).add('lib/Test/Fluent/README.md');
+done-testing;

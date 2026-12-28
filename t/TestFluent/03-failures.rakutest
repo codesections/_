@@ -1,0 +1,61 @@
+use Test;
+
+# An assertion that cannot fail is worthless.  Each line below is one assertion that must fail, run by
+# a child raku (since a failure here would fail this file), with the description it should report.
+my $setup = ｢use _ :Test; plan *; class X::Mine is Exception { method message { 'mine!' } }; ｣
+          ~ ｢role Tagged { }; class Thing does Tagged { method tag { } }; sub failing { fail X::Mine.new }｣;
+my @cases =
+    ｢{ 5 }.is(6)｣                                => 'is.eq(6)',
+    ｢{ 5 }.isn't(5)｣                             => 'is.not.eq(5)',
+    ｢{ 5 }.isn't(4|5)｣                           => 'is.not.eq(any(4, 5))',
+    ｢{ 0 }.is.true｣                              => 'is.true',
+    ｢{ 0 }.is.ok｣                                => 'is.true',
+    ｢{ 1 }.isn't.ok｣                             => 'is.not.true',
+    ｢{ 'abc' }.is.like(/x/)｣                     => 'is.like(/x/)',
+    ｢{ 'abc' }.isn't.like(/b/)｣                  => 'is.not.like(/b/)',
+    ｢{ [1, 2] }.is.eqv([1, 3])｣                  => 'is.eqv([1, 3])',
+    ｢{ [1, 2] }.is.deeply((1, 2))｣               => 'is.eqv((1, 2))',
+    ｢{ [1, 2] }.isn't.eqv([1, 2])｣               => 'is.not.eqv([1, 2])',
+    ｢{ (1, 2).map(* + 1) }.isn't.eqv((2, 3))｣    => 'is.not.eqv((2, 3))',
+    ｢{ Nil }.is.eqv(Any)｣                        => 'is.eqv(Any)',
+    ｢{ 5 }.is.cmp('<', 5)｣                       => 'is.cmp("<", 5)',
+    ｢{ 5 }.isn't.cmp(&[==], 5)｣                  => 'is.not.cmp(infix:<==>, 5)',
+    ｢{ 5 }.is.approx(5.1)｣                       => 'is.approx(5.1)',
+    ｢{ 5 }.is.approx(5.1, :abs-tol(.01))｣        => 'is.approx(5.1)',
+    ｢{ 5 }.is.isa(Str)｣                          => 'is.isa(Str)',
+    ｢{ 5 }.isn't.isa(Int)｣                       => 'is.not.isa(Int)',
+    ｢{ 5 }.isn't.isa('Int')｣                     => 'is.not.isa("Int")',
+    ｢{ 5 }.is.does(Tagged)｣                      => 'is.does(Tagged)',
+    ｢{ Thing }.isn't.does(Tagged)｣               => 'is.not.does(Tagged)',
+    ｢{ 5 }.is.can('tag')｣                        => 'is.can("tag")',
+    ｢{ Thing }.isn't.can('tag')｣                 => 'is.not.can("tag")',
+    ｢{ 1 }.is.dies｣                              => 'is.dies',
+    ｢{ die 'x' }.isn't.dies｣                     => 'is.not.dies',
+    ｢{ die 'x' }.is.lives｣                       => 'is.lives',
+    ｢{ 1 }.isn't.lives｣                          => 'is.not.lives',
+    ｢{ 1 }.is.throws｣                            => 'is.throws(Exception)',
+    ｢{ die 'x' }.is.throws(X::Mine)｣             => 'is.throws(X::Mine)',
+    ｢{ X::Mine.new.throw }.is.throws(X::Mine, :message(/other/))｣ => 'is.throws(X::Mine)',
+    ｢{ 1 }.is.fails｣                             => 'is.fails(Exception)',
+    ｢{ die 'x' }.is.fails｣                       => 'is.fails(Exception)',
+    ｢{ failing }.is.fails(X::AdHoc)｣             => 'is.fails(X::AdHoc)',
+    ｢{ failing }.is.fails(X::Mine, :message(/other/))｣ => 'is.fails(X::Mine)',
+    ｢{ failing }.isn't.isa(Failure)｣             => 'is.not.isa(Failure)',
+    ｢#`[on the line] #| from the comment
+{ 5 }.is(6)｣                                     => 'from the comment';
+
+plan 2 + @cases;
+my $root = $?FILE.IO.parent(3);
+my $proc = run $*EXECUTABLE, "-I$root", '-e', ($setup, |@cases».key, 'done-testing').join(";\n"), :out, :err;
+my ($tap, $diagnostics) = ($proc.out, $proc.err)».slurp(:close);
+
+is $proc.exitcode, +@cases, 'the exit status counts the failures' or diag $diagnostics;
+nok $diagnostics.contains('Fluent.rakumod'), 'no failure is reported as in Fluent.rakumod';
+
+my $line = 1;   # the setup
+for @cases.kv -> $i, (:key($code), :value($desc)) {
+    $line += $code.lines;
+    subtest "fails, at its own line: $code.lines.tail()", {
+        ok $tap.contains("not ok {$i + 1} - $desc\n"), 'is not ok'
+            or diag $tap.lines.grep(/"ok {$i + 1} "/).join("\n");
+        ok $diagnostics.contains("# Failed test '$desc'\n# at -e line $line\n"), 'reports its line' }}
