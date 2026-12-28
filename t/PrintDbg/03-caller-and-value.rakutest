@@ -58,6 +58,7 @@ subtest 'Names variables, and only variables', {
     body(printed { dbg(%h) }).&is:           'Hash %h = {:a(1)}',     'Hash';
     body(printed { dbg($ = 1) }).&is:        'Int $ = 1',             'Anonymous scalar';
     body(printed { dbg(my %) }).&is:         'Hash % = {}',           'Anonymous hash';
+    body(printed { dbg(my $MY_ANON_VAR_1 = 3) }).&is: 'Int $MY_ANON_VAR_1 = 3', q[A name that only ends like Rakudo's];
     body(printed { dbg($ = 1, 5) }).&is:     '(Int $=1, 5)',          'Anonymous scalar in a list';
     body(printed { dbg([1, 2]) }).&is:       '[1, 2]',                'An array without a name';
     body(printed { dbg() }).&is:             '()',                    'No arguments';

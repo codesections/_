@@ -13,7 +13,7 @@ sub fmt-header() {
 sub fmt-arg(Mu $arg is raw, $equals) {
     # (Any other object isn't a variable, though it may have a .name of its own)
     my Str $name = (try { my Str $ = $arg.VAR.name if $arg.VAR ~~ Scalar | Array | Hash }) // '';
-    ("$($arg.^name) $name.subst(/ANON_VAR_\d+$/)$equals" if $name ~~ /^<[$@%&]>/) ~ $arg.raku }
+    ("$($arg.^name) $name.subst(/^ <[$@%&]> <( ANON_VAR_\d+ $/)$equals" if $name ~~ /^<[$@%&]>/) ~ $arg.raku }
 
 multi dbg(Mu $_ is raw) is raw { note fmt-header() ~ fmt-arg($_, ' = ');
                                  $_ }
