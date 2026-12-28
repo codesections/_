@@ -35,9 +35,10 @@ one that's replaced.  A write-protected file isn't replaced; you get an exceptio
   * **The result is a new file.**  It belongs to whoever runs the program, so its group permissions
     may now apply to a different group.  Access control lists, extended attributes and set-ID bits are
     lost, and other hard links keep the old contents.
-  * **It doesn't keep secrets in a directory that others can enter.**  The new file has the default
-    permissions for an instant before it gets the old file's, and whoever opens it then can read what
-    is written to it later.
+  * **It doesn't keep secrets in a directory that others can enter.**  A file that didn't exist yet gets
+    the default permissions, which usually let others read it.  A replacement has them too for an
+    instant, before it gets the old file's, and whoever opens it then can read what is written to it
+    later.
   * **It needs permission to create files in the directory**, even where `spurt` could write to the
     file.  A program that's killed while it writes can leave a `.spurt-atomically-….tmp` file there.
   * **On Windows**, it throws if another program has the file open, and the system doesn't promise

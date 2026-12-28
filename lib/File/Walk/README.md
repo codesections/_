@@ -42,15 +42,18 @@ say find-files('notes', :skip(*.basename eq any <.git 2026>))».basename; # OUTP
 
 Two mistakes are **not** caught:
 
-  * A junction or a `Set` of strings, such as `:skip(any <.git target>)`, is compared with the whole
-    path too, so it usually skips nothing.  Take care if you're about to delete what you find!
+  * A junction of strings, such as `:skip(any <.git target>)`, is compared with the whole path too, so
+    it usually skips nothing, and a `Set` of strings never skips anything.  Take care if you're about
+    to delete what you find!
   * A regex also sees the directory that you passed: `find-files('notes', :skip(/notes/))` finds
     nothing at all.  Write `:skip({ .basename ~~ /notes/ })`.
 
 ## Good to know
 
   * A link to a directory is never entered, so links can't cause a loop.  (If the directory that you
-    pass is itself a link, it's followed.)  `:test(*.l)` finds the links.
+    pass is itself a link, it's followed.)  `:test(*.l)` finds the links.  A link that leads
+    nowhere has no size, so `:test(*.s > 1000)` throws when it meets one; write
+    `:test({ .f && .s > 1000 })`.
   * If a directory can't be read, you get an exception when the walk reaches it, and the walk is over.
     To go on without that directory, `:skip` it.
   * You can delete or rename each file as you get it, but if you rename a directory, the walk won't

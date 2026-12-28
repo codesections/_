@@ -39,10 +39,11 @@ Windows and on file systems without Unix permissions, such as FAT).
 Everything in the directory goes when the block ends, **including the contents of any file system
 that's mounted inside it**.  Symbolic links are removed, but what they point to stays.
 
-To keep some of the files, copy them somewhere else before the block ends.  You can also keep the
-whole directory by renaming it, but only within the same file system: `/tmp` is often a separate one,
-and then [`rename`](https://docs.raku.org/routine/rename) returns a `Failure` and the directory is
-removed as usual.  So pass an `:in` that's on the file system where you want the directory to end up.
+To keep some of the files, copy them somewhere else before the block ends.  To keep the whole
+directory, rename it.  That only works within one file system, and `/tmp` is often a separate one, so
+pass an `:in` on the file system where the directory should end up.  Otherwise
+[`rename`](https://docs.raku.org/routine/rename) returns a `Failure`, and the directory is removed as
+usual.
 
 **Don't delete the directory and make another at the same path.**  `&with-tempdir` may not be able to
 tell the two apart, and then it removes the new one with everything in it.
