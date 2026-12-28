@@ -45,4 +45,4 @@ else {
     diag "Ran $runs calls in &sprintf('%.3f', now - $start-time) seconds";
 }
 
-plan 4;
+plan $bench ?? 5 !! 4;

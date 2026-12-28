@@ -1,0 +1,61 @@
+use Test;
+use _;
+plan 5;
+
+subtest 'Every kind of routine', {
+    is (sub ($n) { $n ≤ 1 ?? 1 !! $n × &_($n - 1) })(5), 120, 'Anonymous sub';
+    my class C { method fact($n)  { $n ≤ 1 ?? 1 !! $n × &_(self, $n - 1) }
+                 method !priv($n) { $n ≤ 1 ?? 1 !! $n × &_(self, $n - 1) }
+                 method priv($n)  { self!priv($n) }
+                 proto method multi(|) {{*}}
+                 multi method multi(0)  { 1 }
+                 multi method multi($n) { $n × &_(self, $n - 1) }
+                 multi method none($n)  { &_ } }
+    is C.fact(5),  120, 'Method (with its invocant passed on)';
+    is C.priv(5),  120, 'Private method';
+    is C.multi(5), 120, 'Multi method that has a proto with a body';
+    throws-like { C.none(1) }, X::_::Unsupported, 'Multi method without one';
+    sub outer { my &inner = sub { &_ }; (&_, inner(), &inner) }
+    given outer() { ok .[0] === &outer, 'A routine around another gets itself';
+                    ok .[1] === .[2],   'A routine inside another gets itself' }
+}
+
+subtest 'A block inside a routine gets the routine', {
+    sub in-map($n)  { [$n, |(^$n).map({ &_($_) })] }
+    is-deeply in-map(2), [2, [0], [1, [0]]], 'Block in map';
+    sub in-for($n)  { my @r = $n; for ^$n -> $i { @r.push: &_($i) }; @r }
+    is-deeply in-for(2), [2, [0], [1, [0]]], 'Pointy block in for';
+    sub call(&c)    { c }
+    sub passed      { call { call { &_ } } }
+    ok passed() === &passed,                 'Blocks passed to another routine';
+    sub returned    { -> { &_ } }
+    ok returned()() === &returned,           'Block called after the routine has returned';
+    sub started     { start { &_ } }
+    ok await(started) === &started,          'start block';
+    proto multi-in-map(|) {{*}}
+    multi multi-in-map(0)  { 1 }
+    multi multi-in-map($n) { (^$n).map({ &_($_) }).sum }
+    is multi-in-map(4), 8,                   'Block in a multi';
+}
+
+subtest 'A block outside any routine gets itself', {
+    # (A test file's subtests are blocks, not routines)
+    is (-> $n { $n ≤ 1 ?? 1 !! $n × &_($n - 1) })(5), 120, 'Pointy block';
+}
+
+subtest 'Routines that call each other each get themselves', {
+    sub ping($n) { my &me := &_; $n && pong($n - 1); &me === &?ROUTINE && &_ === &?ROUTINE }
+    sub pong($n) { my &me := &_; $n && ping($n - 1); &me === &?ROUTINE && &_ === &?ROUTINE }
+    ok ping(5), 'Before and after the other one ran';
+    sub other     { &_ }
+    sub compare   { (&_, other) }
+    ok compare()[0] === &compare, 'As an argument next to a call that uses &_';
+}
+
+subtest 'Threads do not get the routines of each other', {
+    # With one shared variable for the routine, this went wrong in about 5% of the calls
+    sub a { &_ === &?ROUTINE }
+    sub b { &_ === &?ROUTINE }
+    my @wrong = await (^8).map: -> $i { start { (^3000).grep({ $i %% 2 ?? !a() !! !b() }).elems } };
+    is @wrong.sum, 0, 'Two routines on 8 threads';
+}
