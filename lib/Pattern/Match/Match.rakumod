@@ -28,43 +28,42 @@ class X::PatternMatch::NoMatch is Exception is export {
                      ~"can do so with a capture:\n"  ~ '-> | { #`[code that handles default case] }'.indent(4) }
 }
 
-#| Detects whether &prior-fn totally shadows &cur-fn – that is, whether its signature accepts
-#| anything that &cur-fn's signature accepts.  Because literal signatures aren't
-#| introspectable, detecting literals uses crude textual heuristics.
+#| Whether &cur-fn can never run after &prior-fn, because that accepts everything &cur-fn does.  It says so
+#| only where that is certain: a wrong yes would reject a correct program, a wrong no only leaves out an error.
 sub shadows(&prior-fn, &cur-fn) {
-    sub signature-with-literals($_ --> List()) {
-        .signature.params.map: -> $param { given $param.raku {
-            m/^\s?<( [ $<number>=[ '-'? \d+ ['.' \d+]? 'e0'? ]
-                     | $<str>   =[ '"'  <-["]>*  '"'         ] ])> $/;
+    # A signature's parameters by what they take: the argument at a position, those of some names, or all others
+    sub by-argument(&fn) {
+        Map.new: &fn.signature.params.map: {
+            (.capture ?? '|' !! .slurpy ?? (.named ?? '*%' !! '*@') !! .named ?? ~.named_names.sort !! $++) => $_ }}
+    my (%prior, %cur) := (&prior-fn, &cur-fn).map: &by-argument;
+    my $anything = (-> $? {}).signature.params.head;
 
-            with $/  { (val ~$_).WHAT }
-            else     { $param.type    }}}}
-
-    my @prior = &prior-fn.signature.params;
-    sub takes-name($param) { @prior.first: { .capture || .named && (.slurpy || .named_names ∩ $param.named_names) }}
-
-    # Signature smartmatches ignore these: how many arguments each takes, a `where` or sub-signature on a slurpy
-    # or a capture, that a coercion accepts more than its type, and the names of optional parameters
-    so &prior-fn.arity ≤ &cur-fn.arity && &prior-fn.count ≥ &cur-fn.count
-       && !@prior.first({ (.slurpy || .capture) && (.constraint_list || .sub_signature) })
-       && !&cur-fn.signature.params.first(*.coercive)
-       && &cur-fn.signature.params.grep(*.named).map(&takes-name).all
-       && (&cur-fn.signature ~~ &prior-fn.signature
-           # Type objects can't test a `where` clause in &prior-fn, and `:U` accepts every one of them
-           or !@prior.first({ .constraint_list || .modifier eq ':U' })
-              && &cur-fn.signature.params.grep({ .sigil eq '$' && .type !=:= Any})
-              && &cur-fn.&signature-with-literals ~~ &prior-fn.signature)
+    so !&prior-fn.?is_dispatcher   # The signature of a proto doesn't say what its multis accept
+       && %prior.map({ .value.&accepts: %cur{.key} // $anything }).all
+       && %cur.map({ %prior{.key} || %prior<|> || !.value.capture && %prior{.value.named ?? '*%' !! '*@'} }).all
 }
 
-#| Run the first of the provided blocks with a signature that matches $topic
-our proto choose(|) is export {*}
-multi choose(:on($topic) is raw = CALLER::CALLER::LEXICAL::<$_>, *@fns where .grep(Block) == +$_) {
-    for @fns.kv -> $i, &cur-fn {
-        with @fns.head($i).first({ .&shadows: &cur-fn }) -> &prior-fn {
-            die X::PatternMatch::Unreachable.new: :shadowed(&cur-fn.signature) :prior(&prior-fn.signature) }}
+#| Whether the parameter $_ accepts every argument that $cur does, and does without one if $cur does
+sub accepts($_, $cur) {
+    !(.sub_signature || .type_captures || .rw || .coercive || $cur.coercive)
+    # A constraint is a literal, a subset or the code of a `where`; two pieces of code can't be compared
+    && .constraint_list ⊆ $cur.constraint_list.grep(* !~~ Callable)
+    && (.slurpy || .capture || (.optional || !$cur.optional) && .modifier eq '' | $cur.modifier
+        && (.type =:= Mu || Metamodel::Primitives.is_type($cur.type, .type)
+            # A role passes for Cool and Any, but a class that does the role needn't be either
+            && (.type.HOW.archetypes.composable || !$cur.type.HOW.archetypes.composable)))
+}
 
-    my $args = $topic ~~ Capture ?? $topic !! $topic.List.Capture;
+#| Run the first of the provided blocks with a signature that matches $on
+our proto choose(|) is export {*}
+multi choose(Mu :$on is raw = CALLER::CALLER::LEXICAL::<$_>, *@fns where .grep(Block) == +$_) {
+    return $on.THREAD({ choose :on($_), |@fns }) if $on ~~ Junction;
+    with @fns.combinations(2).first({ shadows |$_ }) -> (&prior-fn, &cur-fn) {
+        die X::PatternMatch::Unreachable.new: :shadowed(&cur-fn.signature) :prior(&prior-fn.signature) }
+
+    # Neither a Mu nor an endless list can be taken apart, so each is one argument
+    my $args = $on ~~ Capture ?? $on !! $on !~~ Any || $on.is-lazy ?? \($on) !! $on.List.Capture;
     # Call &fn outside of any loop so that a `next` or `last` in it controls the caller's loop
     with @fns.first({ try .cando($args) }) -> &fn { fn |$args }
-    else { die X::PatternMatch::NoMatch.new: :capture($topic.raku):branches[@fns] }
+    else { die X::PatternMatch::NoMatch.new: :capture(($on ~~ Seq ?? $args.list !! $on).raku):branches[@fns] }
 }

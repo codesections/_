@@ -1,7 +1,7 @@
 use Test;
 use Pattern::Match;
 
-plan 5;
+plan 7;
 subtest "Topics of different types", {
     plan 14;
     is (choose :on((a => 1)),      -> :$a          { "a=$a" }),      'a=1',     'Pair';
@@ -42,7 +42,7 @@ subtest "What happens in a branch reaches the caller", {
     nok $ran, 'no branch runs if another branch is unreachable'; }
 
 subtest "Shadowing", {
-    plan 25;
+    plan 36;
     sub shadowed(&code, $name) { throws-like &code, X::PatternMatch::Unreachable, $name }
     shadowed { choose :on(1), -> Int $ { }, -> Int $ where 5 { }  }, 'type, then its where clause';
     shadowed { choose :on(1), -> 'a' { }, -> 'a' { }              }, 'the same literal twice';
@@ -71,11 +71,49 @@ subtest "Shadowing", {
     is (choose :on((1,)), -> $a, $b { 1 }, -> $a, *@b { 2 }),                2, 'required positional, then slurpy';
     is (choose :on((1, 2, 3, 4)), -> $a, $b?, $c? { 1 }, -> Int $a, *@b { 2 }), 2, 'optional positionals, then slurpy';
 
+    role Shape { }
+    class Square does Shape { }
+    multi sub of-int(Int $) { 1 }
+    is (choose :on(5),   -> Str $ { 1 }, -> 5 { 2 }),                        2, 'Str, then a number';
+    is (choose :on((5, 6)), -> Int $, Str $ { 1 }, -> 5, 6 { 2 }),           2, 'Str, then a number, as the second of two';
+    is (choose :on(5),   -> Regex $ { 1 }, -> $ { 2 }),                      2, 'Regex, then anything';
+    is (choose :on((1, 'a')), -> ::T $, T $ { 1 }, -> $, $ { 2 }),           2, 'type capture, then anything';
+    is (choose :on(5),   -> $ (:$month, |) { 1 }, -> $ { 2 }),               2, 'optional parts, then anything';
+    is (choose :on(X::AdHoc.new), -> Int() $ { 1 }, -> Exception $ { 2 }),   2, 'coercion, then what it cannot coerce';
+    is (choose :on((:1x, :2y)), -> :$x, *@ { 1 }, -> :$x!, | { 2 }),         2, 'one name, then also any others';
+    is (choose :on(Square.new), -> Cool $ { 1 }, -> Shape $ { 2 }),          2, 'Cool, then a role';
+    is (choose :on('a'), -> Int $? { 1 }, -> *@ { 2 }),                      2, 'optional Int, then any arguments';
+    is (choose :on('a'), &of-int, -> Str $ { 2 }),                           2, 'multi, whose proto has the signature (|)';
+    shadowed { choose :on(1), -> Shape $ { }, -> Square $ { }     }, 'role, then a class that does it';
+
     try choose :on(1), -> Int $first { }, -> Int $second { };
     ok $!.prior.gist.contains('first') && $!.shadowed.gist.contains('second'), 'the error says which one is prior'; }
 
+subtest "Topics that cannot be taken apart", {
+    plan 7;
+    is (choose :on(1..*), -> Int $ { 'Int' }, -> | { 'default' }), 'default',        'endless Range, default';
+    is (choose :on(1..*), -> Range $r { $r[2] }),                  3,                'endless Range, as one argument';
+    is (choose :on((1..*).map: * + 1), -> $a, $b { 'two' }, -> @a { @a[1] }), 3,     'endless Seq, as one argument';
+    is (do given Mu { choose -> 3 { 3 }, -> | { 'default' } }),    'default',        'Mu';
+    is (choose :on(Mu.new), -> Any $ { 'Any' }, -> Mu $ { 'Mu' }), 'Mu',             'instance of Mu';
+    my $threaded = do given 1|2 { choose -> 1 { 'one' }, -> | { 'default' } };
+    ok $threaded.raku eq 'any("one", "default")',                                    'each value of a Junction in $_';
+    ok (choose :on(1|2), -> 1 { 'one' }, -> 2 { 'two' }).raku eq 'any("one", "two")', 'each value of a Junction in :on'; }
+
+subtest "Imported with need and import", {
+    plan 2;
+    # As the README says, this leaves the optimization on that &choose has to have turned off
+    my @lib = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map({ "-I{.prefix}" });
+    sub found($setup, $on = '') {
+        run($*EXECUTABLE, |@lib, '-e', "need Pattern::Match; $setup;"
+            ~" for 404 \{ print choose $on -> 404 \{ 'found' }, -> | \{ '-' } }", :out).out.slurp(:close) }
+    is found('import Pattern::Match', ':on($_),'), 'found',                             ':on($_) finds the topic';
+    is found('BEGIN Pattern::Match::keep-topics; import Pattern::Match'), 'found',      'so does keep-topics'; }
+
 subtest "Message of NoMatch", {
-    plan 3;
+    plan 4;
+    try choose :on((1, 2).map: * + 1), -> $a { };
+    like $!.message, /'(2, 3)'/,       'shows the values of a Seq';
     try choose :on(418), -> 400 { }, -> 404 { };
     like $!.message, /418/,            'names the topic';
     like $!.message, /400 .* 404/,     'names the branches';
