@@ -42,6 +42,8 @@ zef install '_:auth<zef:codesections>'
 
 (The quotes keep the shell from reading `<` and `>` as redirections.)
 
+`_` needs Rakudo 2022.07 or later: its tests run on that version, on one in between, and on the latest.
+
 ## Usage
 
 To use `_`, you can import all of `_`'s non-test functions with `use _`, all of its test functions

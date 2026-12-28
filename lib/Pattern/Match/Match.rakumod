@@ -1,10 +1,11 @@
-sub EXPORT { Pattern::Match::keep-topics; Map.new }
-unit module Pattern::Match;
-
 # &choose reads its caller's $_, but Rakudo optimizes away a $_ that the caller doesn't mention: with
 # `for 1, 2 { choose -> 1 {…}, -> 2 {…} }`, &choose would see the $_ outside the `for`.  This turns that
 # optimization off, as setting the environment variable would, for code this process compiles from now on.
-our sub keep-topics { use nqp; nqp::bindkey(nqp::getenvhash(), 'RAKUDO_NO_LEX2LOCAL', '1') }
+sub keep-lexicals { use nqp; nqp::bindkey(nqp::getenvhash(), 'RAKUDO_NO_LEX2LOCAL', '1') }
+sub EXPORT { keep-lexicals; Map.new }
+
+unit module Pattern::Match;
+our constant &keep-topics = &keep-lexicals;
 
 #| Error for a shadowed pattern
 class X::PatternMatch::Unreachable is Exception is export {
@@ -24,8 +25,7 @@ class X::PatternMatch::NoMatch is Exception is export {
                      ~"because none of these branches match:\n"
                      ~ @.branches.map(*.signature.gist).join("\n").indent(4)
                      ~"\nIf you would like to provide a default pattern, you "
-                     ~"can do so with a capture:\n"
-                     ~ '-> | { #`[code that handles default case] }'.indent(4) }
+                     ~"can do so with a capture:\n"  ~ '-> | { #`[code that handles default case] }'.indent(4) }
 }
 
 #| Detects whether &prior-fn totally shadows &cur-fn – that is, whether its signature accepts

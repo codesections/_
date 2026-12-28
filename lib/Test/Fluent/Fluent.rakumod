@@ -2,8 +2,9 @@ unit module Test::Fluent;
 use Test;
 
 # These don't belong in a test chain; re-exported in _.rakumod
-OUR::{$_} := Test::EXPORT::DEFAULT::{$_} for <&plan &done-testing &subtest &diag &todo &skip &skip-rest &pass
-                                              &flunk &bail-out &use-ok &eval-dies-ok &eval-lives-ok>;
+# (At BEGIN time because Rakudos before 2026 can't look up Test::EXPORT::DEFAULT at run time)
+BEGIN OUR::{$_} := Test::EXPORT::DEFAULT::{$_}
+    for <&plan &done-testing &subtest &diag &todo &skip &skip-rest &pass &flunk &bail-out &use-ok &eval-dies-ok &eval-lives-ok>;
 
 # `is test-assertion` makes Test report a failure at the line that called the method
 # `*% ()` refuses named arguments, which a method would otherwise ignore

@@ -10,11 +10,15 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        raku: [latest]
+        include:   # older Rakudos: the oldest that `_` is tested with, and one in between
+          - { os: ubuntu-latest, raku: '2022.07' }
+          - { os: ubuntu-latest, raku: '2024.12' }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: Raku/setup-raku@v1
         with:
-          raku-version: latest
+          raku-version: ${{ matrix.raku }}
       - name: Run the tests
         run: raku t/run-all.raku
