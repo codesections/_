@@ -64,7 +64,14 @@ subtest "Digits at the start of a line", {
 subtest "Arguments", {
     wrap-words("a\nb", :!keep-newlines).&is: "a b", "A negated mode doesn't select it";
     wrap-words("a", :indent(1), :prefix(' ')).&is: " a", ":indent and :prefix can agree";
-    throws-like { wrap-words("a", :reflow-all, :keep-newlines) }, X::Phaser::PrePost, "Rejects two modes";
+    throws-like { wrap-words("a", :reflow-all, :keep-newlines) }, X::Phaser::PrePost,
+                "Rejects two modes",             message => /exactly_one_mode/;
+    throws-like { wrap-words("a", :!keep-paragraphs) }, X::Phaser::PrePost,
+                "Rejects turning the default mode off without another", message => /exactly_one_mode/;
+    wrap-words("a\n\nb", :!keep-paragraphs, :reflow-all).&is: "a b", "… but not with another";
+    throws-like { wrap-words("a", :width(10)) },    Exception, "Names a misspelled option",  message => /width/;
+    throws-like { wrap-words("a", :length(10.5)) }, Exception, "Names an invalid :length",   message => /'10.5'/;
+    throws-like { wrap-words(Str) },                Exception, "Rejects an undefined Str",   message => /'wrap-words'/;
     throws-like { wrap-words("a", :indent(1), :prefix('#'))    }, X::Phaser::PrePost, "Rejects :indent with a :prefix";
 }
 
