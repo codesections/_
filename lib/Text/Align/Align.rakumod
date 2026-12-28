@@ -9,10 +9,10 @@ multi align-columns(Str:D $text, :$separator, |options) {
 multi align-columns(@rows, :$justify = 'left', UInt:D :$gap = 1 --> Str:D) {
     my @cells   = @rows.map({ [.list.map(*.Str)] });
     my @widths  = roundrobin(@cells.map(*.list)).map({ .map(&display-length).max });
-    my @justify = $justify ~~ Iterable ?? |$justify !! $justify xx @widths;
+    my @justify = $justify ~~ Iterable ?? |$justify !! $justify xx (+@widths || 1); # checked without rows, too
 
-    die "Cannot justify a column '$_' (only 'left', 'right' or 'center')"
-        with $justify.list.first(* eq none <left right center>);
+    die "Cannot justify a column {.raku} (only 'left', 'right' or 'center')"
+        unless .defined && $_ eq any <left right center> for @justify;
     die "There are {+@widths} columns, but :justify has only {+@justify} values"
         if @justify < @widths;
 

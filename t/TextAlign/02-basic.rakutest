@@ -14,6 +14,8 @@ subtest "Justification", {
         "   The quick fox\n   ran\njumped over  it",                                      "one for each column";
     my @justify = <right left right>;
     $text.&align-columns(:@justify).&is: "   The quick fox\n   ran\njumped over   it",    "an Array";
+    $text.&align-columns(:justify((^3).map({ $_ == 1 ?? 'left' !! 'right' }))).&is:
+        "   The quick fox\n   ran\njumped over   it",                                      "a Seq";
     "a b\nccc d".&align-columns(:justify<right left left>).&is: "  a b\nccc d",           "more than needed";
 }
 
@@ -22,6 +24,9 @@ subtest "Invalid arguments", {
     throws-like { $text.&align-columns(:justify<left right centre>) },  X::AdHoc, message => /centre/;
     throws-like { ().&align-columns(:justify<middle>) },                X::AdHoc, message => /middle/,
                 "an invalid value dies without any rows, too";
+    throws-like { $text.&align-columns(:justify($_)) }, X::AdHoc, message => /'Cannot justify'/,
+                "an undefined value: {.raku}"
+        for Str, Any, Nil, ('left', Any, 'left');
     throws-like { $text.&align-columns(:justify<left right>) },         X::AdHoc, message => /'3 columns'.*2/,
                 "too few values";
     dies-ok { $text.&align-columns(:gap(-1)) },          "a negative gap";
