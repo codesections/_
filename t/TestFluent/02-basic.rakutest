@@ -1,6 +1,6 @@
 use _ :Test;
 
-plan 87;
+plan 89;
 
 #| .is.not.like passes with regex
 { 5 + 11 }.is.not.like(/18/);
@@ -44,6 +44,8 @@ sub failing { fail X::Mine.new }
 { 5 }.isn't.eqv('5');
 { Nil }.is.eqv(Nil);
 { Nil }.isn't.eqv(Any);
+{ 5 }.isn't.eqv(none(5, 6));   # a Junction is compared as one object
+{ 5 }.isn't.deeply(none(5, 6));
 
 { 5 }.is.cmp('<', 6);
 { 5 }.isn't.cmp('<', 5);

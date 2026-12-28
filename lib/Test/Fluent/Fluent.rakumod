@@ -6,8 +6,6 @@ use Test;
 BEGIN OUR::{$_} := Test::EXPORT::DEFAULT::{$_}
     for <&plan &done-testing &subtest &diag &todo &skip &skip-rest &pass &flunk &bail-out &use-ok &eval-dies-ok &eval-lives-ok>;
 
-my subset TypeOrName of Mu where { !.defined || $_ ~~ Str };   # (any other object would be checked against its own type)
-
 # `is test-assertion` makes Test report a failure at the line that called the method
 # `*% ()` refuses named arguments, which a method would otherwise ignore
 class TestBlock {
@@ -36,6 +34,7 @@ class TestBlock {
         self!compare: &!block(), &op, exp, {"cmp({$op ~~ Str ?? $op.raku !! &op.name || '{ … }'}, {exp.raku})"} }
     method eqv(Mu \exp, *% ()) is test-assertion {
         self!compare: cached(&!block()), &[eqv], cached(exp), {"eqv({exp.raku})"} }
+    my subset TypeOrName of Mu where { !.defined || $_ ~~ Str };   # (an object would be checked against its type)
     method isa(TypeOrName \type, *% ()) is test-assertion {
         my sub isa(Mu \a, Mu \b) { b ~~ Str:D ?? a.isa(b) !! Metamodel::Primitives.is_type(a, b) }
         self!compare: &!block(), &isa, type, {"isa({type.raku})"} }
@@ -60,7 +59,8 @@ class TestBlock {
         cmp-ok got, ($!negated ?? &not-op !! &op), exp, self!desc(&call) }
 }
 
-sub cached(Mu \obj) { obj ~~ Seq:D ?? obj.cache !! obj }   # so that a Seq is eqv to a List, as in Test's is-deeply
+multi cached(Seq:D \seq) { seq.cache }   # so that a Seq is eqv to a List, as in Test's is-deeply
+multi cached(Mu    \obj) { obj }         # (multis leave a Junction alone; ~~ would look inside it)
 
 use MONKEY-TYPING;
 augment class Block {
