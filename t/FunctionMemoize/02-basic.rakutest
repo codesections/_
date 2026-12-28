@@ -1,6 +1,6 @@
 use _;
 use Test;
-plan 11;
+plan 12;
 
 #| A memoized function that returns how many times it has run, so that a repeated number shows a cached result
 sub counter(*%options) { my $runs = 0;  memoize -> | { ++$runs }, |%options }
@@ -71,6 +71,26 @@ subtest "Other objects are compared by identity", {
     my &g = counter;
     is (^20_000).map({ g [Point.new(:1x),] }).tail, 20_000, "Objects that are gone aren't mistaken for new ones" }
 
+subtest "Attributes added to a container count", {
+    role Unit         { has $.unit }
+    class Tagged is Array { has $.tag is rw; has @!notes; method note($_) { @!notes.push: $_ } }
+    my &unit = memoize { .unit };
+    is unit([1, 2] but Unit($_)), $_,     "An array with a mixin, $_" for <m km>;
+    is unit({a => 1} but Unit($_)), $_,   "A hash with a mixin, $_"   for <m km>;
+    is unit((a => 1) but Unit($_)), $_,   "A pair with a mixin, $_"   for <m km>;
+
+    my &f = counter;
+    my ($a, $b) = (Tagged.new(1, 2) xx 2);
+    .tag = 'm' for $a, $b;
+    is f($a), 1, "An instance of a subclass";
+    is f($b), 1, "… matches one with equal elements and attributes";
+    $b.tag = 'km';
+    is f($b), 2, "… but not one with another attribute";
+    $a.note: 'new';
+    is f($a), 3, "… or one whose private attribute has changed";
+    $a.push: 3;
+    is f($a), 4, "… or whose elements have" }
+
 subtest "Undefined and unusual results", {
     for Nil, Any, Empty, False, (1 | 2) -> Mu \value {
         my $runs = 0;
@@ -93,7 +113,10 @@ subtest "A Seq can be used on every call", {
     my &f = memoize -> $n { (^$n).map: * + 1 };
     is-deeply f(3).List, (1, 2, 3), "Call {$_ + 1}" for ^3;
     my &g = memoize { (1..∞).map: * × 2 };
-    is-deeply g().head(2).List, (2, 4), "Lazy, call {$_ + 1}" for ^2 }
+    is-deeply g().head(2).List, (2, 4), "Lazy, call {$_ + 1}" for ^2;
+    for <hyper race> -> $method {
+        my &h = memoize -> $n { (^$n)."$method"().map: * + 1 };
+        is-deeply h(3), (1, 2, 3), "From .$method, call {$_ + 1}" for ^2 }}
 
 subtest ":max-size drops the oldest result", {
     my &f = counter :2max-size;

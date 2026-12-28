@@ -21,13 +21,14 @@ our sub memoize(&fn, Real :$max-size where { $_ ≥ 1 and $_ ~~ Int | ∞ } = �
             %cache{$key} }).value }
 }
 
-# A Seq can be read only once, a List many times
+# A Seq, HyperSeq or RaceSeq can be read only once, a List many times
 sub reusable(Mu \result) {
-    if result !~~ Seq:D { result<> }
+    if result !~~ Sequence:D { result<> }
     elsif result.is-lazy { result.cache }
     else                 { result.eager }}
 
-# Containers are identified by type and current contents; anything else by .WHICH, which includes the type.
+# Containers are identified by type, current contents and added attributes; anything else by .WHICH,
+# which includes the type.
 # An object's .WHICH can be reused once the object is garbage collected, so @seen keeps each one alive.
 sub key(Mu \arg, :@seen! --> Str) {
     my @parts = do given arg {
@@ -35,6 +36,10 @@ sub key(Mu \arg, :@seen! --> Str) {
         when Map:D | QuantHash:D    { .pairs.map({ key($_, :@seen) }).sort }
         when List:D | array:D | Buf:D { .elems, .?shape.raku, |.map({ key($_, :@seen) }) }
         default                     { @seen.push(arg<>); return arg.WHICH.Str }};
+
+    # The attributes that a subclass or a mixin adds to a core container
+    @parts.append: arg.^attributes.grep({ .package !=== CORE::{.package.^name} })
+                                  .map({ key(.get_value(arg), :@seen) });
 
     # `f([1, 2])` and `f($[1, 2])` differ for a slurpy &f.  The lengths keep ("a", "b") and ("a,b",) apart
     (arg.VAR.^name, arg.WHAT.WHICH.Str, |@parts).map({ "{.chars}:$_" }).join

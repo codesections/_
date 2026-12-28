@@ -33,12 +33,14 @@ array or hash that a memoized function returned.
   * Named arguments count, but their order doesn't.
   * Arrays, lists, hashes, sets, pairs and `Buf`s are compared by type and by their contents _at the
     time of the call_, at any depth.  So after you `push` to an array, it's a new argument.  The order
-    of a hash's keys is ignored.
+    of a hash's keys is ignored.  Attributes that a subclass or a mixin adds to one of them count too:
+    `[1, 2] but Unit('m')` isn't `[1, 2] but Unit('km')`.
   * An array in a `$` variable is different from one in an `@` variable, since a function with a
     slurpy parameter can tell them apart.
   * Any other object is compared with `===`.  For most classes that means that only the very same
     object matches, even if its attributes have changed since.  Two equal `IO::Path`s don't match
-    either; pass strings instead.
+    either; pass strings instead.  And since `===` ignores what's mixed in to a number or a string,
+    so does the cache: `5 but Unit('m')` gets the result of `5 but Unit('km')`.
 
 ```raku
 use _ <&memoize>;
@@ -53,7 +55,7 @@ say "{total @scores} after $runs runs"; # OUTPUT: «6 after 2 runs»
 ```
 
 A lazy array can't be compared by its contents, so passing one is an error; and an array that
-contains itself never finishes.
+contains itself, directly or through an attribute, never finishes.
 
 ## Limiting the cache
 
@@ -70,8 +72,9 @@ shout $_ for <a b a c a>; # OUTPUT: «(a) (b) (c) (a) »
 ## Good to know
 
   * Exceptions aren't remembered, and neither is a returned `Failure`: the next call tries again.
-  * If the function returns a `Seq`, you get a `List`, which can be read more than once.  It's
-    computed in full unless the `Seq` says that it's lazy (`.is-lazy`).
+  * If the function returns a `Seq` (or a `HyperSeq` or `RaceSeq`, from `.hyper` or `.race`), you get
+    a `List`, which can be read more than once.  It's computed in full unless the `Seq` says that
+    it's lazy (`.is-lazy`).
   * You can call a memoized function from several threads.  Threads that ask for the same new
     result at the same moment may each compute it, but they all get the one that was stored first.
   * The new function accepts any arguments and passes them on, so it doesn't have the original's
