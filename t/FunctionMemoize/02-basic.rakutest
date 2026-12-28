@@ -63,7 +63,8 @@ subtest "A mutated container is a different argument", {
     my @square[2;2] = (1, 2), (3, 4);
     my @row[1;4]    = ((1, 2, 3, 4),);
     isnt f(@square), f(@row), "The shape of a shaped array counts";
-    dies-ok { f my @ = lazy 1..∞ }, "A lazy array is an error" }
+    throws-like { f $_ }, X::Cannot::Lazy, "A lazy {.^name} is an error", message => /memoize/
+        for (my @ = lazy 1..∞), (1..∞).List }
 
 subtest "Other objects are compared by identity", {
     class Point { has $.x is rw }
@@ -132,7 +133,8 @@ subtest ":max-size drops the oldest result", {
     my &fib  = memoize -> $n { $runs++; $n < 2 ?? $n !! fib($n - 1) + fib($n - 2) }, :3max-size;
     is fib(50), 12586269025, "A recursive function works with a small cache";
     is $runs, 51,            "… which is all it needs";
-    dies-ok { memoize { 1 }, :max-size($_) }, ":max-size($_) is an error" for 0, -1, 1.5 }
+    throws-like { memoize { 1 }, :max-size($_) }, X::TypeCheck::Binding::Parameter, ":max-size($_) is an error",
+                message => /PositiveIntOrInf/ for 0, -1, 1.5 }
 
 subtest "Recursion", {
     my &fib = memoize -> $n { $n < 2 ?? $n !! fib($n - 1) + fib($n - 2) };
