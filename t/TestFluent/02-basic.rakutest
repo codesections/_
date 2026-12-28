@@ -1,6 +1,6 @@
 use _ :Test;
 
-plan 7;
+plan 60;
 
 #| .is.not.like passes with regex
 { 5 + 11 }.is.not.like(/18/);
@@ -21,3 +21,80 @@ plan 7;
 
 #| .isn't.eqv passes
 {5}.isn't.eqv: 51;
+
+# Everything below has its description generated
+class X::Mine is Exception { method message { 'mine!' } }
+role Tagged { }
+class Thing does Tagged { method tag { } }
+sub failing { fail X::Mine.new }
+
+{ 5 }.is(5);
+{ 5 }.isn't(6);
+{ Str }.is(Str);
+{ 5 }.is(4|5);
+{ False }.isn't.true;
+{ 1 }.is.ok;
+{ 1 }.is.not.not.ok;
+
+{ [1, 2] }.is.eqv([1, 2]);
+{ [1, 2] }.is.deeply([1, 2]);
+{ [1, 2] }.isn't.eqv([1, 3]);
+{ [1, 2] }.isn't.eqv((1, 2));
+{ (1, 2).map(* + 1) }.is.eqv((2, 3));
+{ 5 }.isn't.eqv('5');
+{ Nil }.is.eqv(Nil);
+{ Nil }.isn't.eqv(Any);
+
+{ 5 }.is.cmp('<', 6);
+{ 5 }.isn't.cmp('<', 5);
+{ 5 }.isn't.cmp(&[>], 5);
+{ 5 }.is.cmp(&[!eq], 6);
+{ 5 }.is.cmp({ $^a + 1 == $^b }, 6);
+{ 5 }.is.cmp('~~', Int);
+{ 5 }.isn't.cmp('≅', 5.1);
+
+{ 1 / 3 }.is.approx(0.33333333);
+{ 5 }.is.approx(5.1, :abs-tol(.2));
+{ 5 }.is.approx(5.1, :rel-tol(.1));
+
+{ 5 }.is.isa(Int);
+{ 5 }.is.isa('Int');
+{ 5 }.isn't.isa(Str);
+{ 5 }.isn't.isa('Str');
+{ 1|2 }.isn't.isa(Int);
+{ Thing }.is.does(Tagged);
+{ 5 }.isn't.does(Tagged);
+{ Thing }.is.can('tag');
+{ 5 }.isn't.can('tag');
+
+{ die 'x' }.is.dies;
+{ 1 }.isn't.dies;
+{ 1 }.is.lives;
+{ die 'x' }.isn't.lives;
+{ die 'x' }.is.throws;
+{ X::Mine.new.throw }.is.throws(X::Mine);
+{ X::Mine.new.throw }.is.throws: X::Mine, :message(/mine/);
+{ failing }.is.fails;
+{ failing }.is.fails: X::Mine, :message(/mine/);
+{ 1 }.isn't.isa(Failure);
+
+#| .not refuses where its meaning would not be clear
+{ { 1 }.isn't.approx(2) }.is.throws: :message(/'not supported'/);
+#| .not refuses where its meaning would not be clear
+{ { 1 }.isn't.throws }.is.throws: :message(/ambiguous/);
+#| .not refuses where its meaning would not be clear
+{ { 1 }.isn't.fails }.is.throws: :message(/ambiguous/);
+#| an unknown operator is an error
+{ { 1 }.isn't.cmp('no-such-op', 2) }.is.dies;
+#| a misspelt tolerance is an error
+{ { 1 }.is.approx(2, :tolerance(5)) }.is.dies;
+
+my $runs = 0;
+my $chain = { ++$runs }.is;
+#| Beginning a chain does not run the block
+{ $runs }.is(0);
+#| .not does not change the chain it is called on
+{ $chain.not.negated && !$chain.negated }.is.true;
+$chain.cmp('==', 1);
+#| An assertion runs the block once
+{ $runs }.is(1);

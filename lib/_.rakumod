@@ -23,7 +23,8 @@ my constant @default-export-pairs = ('&term:<&_>'     => &Self::Recursion::term:
                                      '&did-you-mean'  => &Text::Suggest::did-you-mean,
                                      '&wrap-words'    => &Text::Wrap::wrap-words);
 
-my constant @test-fluent-exports = <&plan &done-testing &subtest &diag &skip-rest &bail-out>;
+my constant @test-fluent-exports = <&plan &done-testing &subtest &diag &todo &skip &skip-rest &pass &flunk
+                                    &bail-out &use-ok &eval-dies-ok &eval-lives-ok>;
 my constant @test-doctest-exports = <&doctest>;
 
 package EXPORT::DEFAULT { OUR::{.key} := .value           for @default-export-pairs }
