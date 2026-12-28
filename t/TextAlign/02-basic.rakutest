@@ -31,6 +31,8 @@ subtest "Invalid arguments", {
                 "too few values";
     throws-like { align-columns <a b c> },                              X::AdHoc, message => /'"a"'.*'trailing comma'/,
                 "a single row without a trailing comma";
+    throws-like { align-columns <1 2 3> },                              X::AdHoc, message => /'Str like "1"'/,
+                "a single row of numbers, shown as they were written";
     throws-like { align-columns $text.lines },                          X::AdHoc, message => /'"The quick fox"'/,
                 "lines instead of rows";
     dies-ok { $text.&align-columns(:gap(-1)) },          "a negative gap";

@@ -7,7 +7,7 @@ multi align-columns(Str:D $text, :$separator, |options) {
 }
 
 multi align-columns(@rows, :$justify = 'left', UInt:D :$gap = 1 --> Str:D) {
-    die "Expected a list of cells for each row, not a Str like {@rows.head.raku} (a single row needs a trailing comma)"
+    die "Expected a list of cells for each row, not a Str like {@rows.head.Str.raku} (a single row needs a trailing comma)"
         if @rows && all(@rows) ~~ Str;
 
     my @cells   = @rows.map({ [.list.map(*.Str)] });
