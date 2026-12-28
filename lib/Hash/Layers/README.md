@@ -41,6 +41,9 @@ try merge-hashes %config, %config.pairs;
 say $!.message; # OUTPUT: «merge-hashes takes only hashes, but argument 2 is of type Seq»
 ```
 
+If an argument is a `Failure`, because the call that loads the configuration failed, `&merge-hashes`
+throws the error in it.
+
 ## Good to know
 
   * The result is a new `Hash`, and so is every hash nested in it, so you can change them without

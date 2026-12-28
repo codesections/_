@@ -48,4 +48,6 @@ subtest "Wrong arguments", {
     for (%a.pairs.List,), %a.pairs.List, (%a, 5), (%a, [:1a]), (%a, Any), (Hash,), (%a, set <a>), ([%a, %a],) -> @args {
         throws-like { merge-hashes |@args }, X::AdHoc, "@args.raku()", message => /'takes only hashes'/ }
     throws-like { merge-hashes %a, 'x' }, X::AdHoc, message => /'argument 2 is of type Str'/;
+    sub load { fail 'no such file' }
+    throws-like { merge-hashes %a, load() }, X::AdHoc, message => 'no such file', "A Failure keeps its own error";
     dies-ok { merge-hashes |%a }, "A hash slipped into named arguments" }
