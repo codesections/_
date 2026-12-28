@@ -137,6 +137,14 @@ positional argument.  (A topic that `.List` turns into several elements, such as
 a list.)  So `-> $a, $b` matches `(1, 2)` but `-> @list` does not; to match a list as a
 whole, use `-> *@list`.
 
+Three kinds of topic can't be taken apart into elements:
+
+  * An endless list, such as `1..*` (or any other that is lazy), is one argument.  `-> @list`, `-> $list` and
+    `-> |` match it.
+  * `Mu`, or an object of a class that isn't an `Any`, is one argument too.
+  * With a `Junction`, `&choose` runs once for each of its values, like any function that is called with one, and
+    returns a `Junction` of the results.  So with the topic `1|2`, `-> |` runs twice.
+
 ### A side effect of importing `&choose`
 
 Since Raku 6.d, Rakudo is free to optimize away a `$_` that your code sets but never mentions – and in
@@ -146,6 +154,6 @@ _outside_ the `for`, without any error.  To prevent that, importing `&choose` (w
 code that the process compiles from then on, just as the `RAKUDO_NO_LEX2LOCAL` environment variable does.
 Some code may run slightly more slowly as a result.
 
-`require` doesn't turn the optimization off, and neither does a module of yours that re-exports `&choose`.  Such
-a module can call `Pattern::Match::keep-topics` in its `sub EXPORT`; otherwise, pass the topic yourself, with
-`:on($_)`.
+`require` doesn't turn the optimization off, and neither does `need Pattern::Match` followed by `import
+Pattern::Match`, or a module of yours that re-exports `&choose`.  Such a module
+can call `Pattern::Match::keep-topics` in its `sub EXPORT`; otherwise, pass the topic yourself, with `:on($_)`.

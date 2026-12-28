@@ -54,15 +54,16 @@ sub accepts($_, $cur) {
             && (.type.HOW.archetypes.composable || !$cur.type.HOW.archetypes.composable)))
 }
 
-#| Run the first of the provided blocks with a signature that matches $topic
+#| Run the first of the provided blocks with a signature that matches $on
 our proto choose(|) is export {*}
-multi choose(:on($topic) is raw = CALLER::CALLER::LEXICAL::<$_>, *@fns where .grep(Block) == +$_) {
-    for @fns.kv -> $i, &cur-fn {
-        with @fns.head($i).first({ .&shadows: &cur-fn }) -> &prior-fn {
-            die X::PatternMatch::Unreachable.new: :shadowed(&cur-fn.signature) :prior(&prior-fn.signature) }}
+multi choose(Mu :$on is raw = CALLER::CALLER::LEXICAL::<$_>, *@fns where .grep(Block) == +$_) {
+    return $on.THREAD({ choose :on($_), |@fns }) if $on ~~ Junction;
+    with @fns.combinations(2).first({ shadows |$_ }) -> (&prior-fn, &cur-fn) {
+        die X::PatternMatch::Unreachable.new: :shadowed(&cur-fn.signature) :prior(&prior-fn.signature) }
 
-    my $args = $topic ~~ Capture ?? $topic !! $topic.List.Capture;
+    # Neither a Mu nor an endless list can be taken apart, so each is one argument
+    my $args = $on ~~ Capture ?? $on !! $on !~~ Any || $on.is-lazy ?? \($on) !! $on.List.Capture;
     # Call &fn outside of any loop so that a `next` or `last` in it controls the caller's loop
     with @fns.first({ try .cando($args) }) -> &fn { fn |$args }
-    else { die X::PatternMatch::NoMatch.new: :capture($topic.raku):branches[@fns] }
+    else { die X::PatternMatch::NoMatch.new: :capture(($on ~~ Seq ?? $args.list !! $on).raku):branches[@fns] }
 }
