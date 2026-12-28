@@ -32,8 +32,8 @@ say $!.exitcode;           # OUTPUT: «3»
 ```
 
 The exception also has the `.command`, the `.signal`, and what the command wrote, as `.out` and
-`.err`.  The `.exitcode` is `-1` if the command couldn't be started.  If the command succeeds, what
-it wrote to STDERR is dropped.
+`.err`.  The `.exitcode` is `-1` if the command couldn't be started and `0` if a signal killed it.
+If the command succeeds, what it wrote to STDERR is dropped.
 
 ## Options
 
@@ -59,9 +59,11 @@ say output-of $*EXECUTABLE, '-e', 'print %*ENV<COLOR>', :env(%(|%*ENV, COLOR => 
     its output, `&output-of` waits for that program too.
   * You get the output only when the command has ended, and all of it is kept in memory.  To read it
     as it comes, use [`Proc::Async`](https://docs.raku.org/type/Proc/Async).
-  * A file name with accents, as printed by one command, may not be found when you pass it to
-    another (mostly on macOS), because every Raku `Str` is
-    [normalized](https://docs.raku.org/language/unicode#Normalization).
+  * **Don't use it to copy files or other exact bytes.**  Every Raku `Str` is
+    [normalized](https://docs.raku.org/language/unicode#Normalization), so an accented letter can
+    come back as different bytes, and a byte order mark is dropped.  For the same reason, a file
+    name with accents, as printed by one command, may not be found when you pass it to another
+    (mostly on macOS).
   * Output that isn't valid UTF-8 is decoded as
     [`utf8-c8`](https://docs.raku.org/language/unicode#UTF8-C8), so `.encode('utf8-c8')` gives back
     the original bytes.

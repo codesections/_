@@ -4,7 +4,7 @@ Provides a `merge-hashes` function that merges nested hashes.  It's meant for se
 layers: the defaults, then a configuration file, then the command line.
 
 With `%(|%defaults, |%config)`, a `server` in `%config` replaces the whole `server` in `%defaults`,
-and any setting that only the defaults had is lost.  `&merge-hashes` keeps it:
+so a `host` that only the defaults had is lost.  `&merge-hashes` keeps it:
 
 ```raku
 use _ <&merge-hashes>;
@@ -35,6 +35,8 @@ my %options  = port => Int, host => 'example.com';   # no --port was given
 say merge-hashes(%defaults, %options)<port>;                            # OUTPUT: «(Int)»
 say merge-hashes(%defaults, %options.grep(*.value.defined).Hash)<port>; # OUTPUT: «80»
 ```
+
+That `.grep` looks only at the top level; an undefined value in a nested hash still wins.
 
 ## Good to know
 
