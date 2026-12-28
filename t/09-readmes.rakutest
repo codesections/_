@@ -7,8 +7,9 @@ plan +@modules;
 
 for @modules.map({ $_ eq 'lib/_.rakumod' ?? 'README.md' !! ~.IO.sibling('README.md') }) -> $path {
     subtest $path, {
-        my $readme = $root.add($path).slurp;
+        my $file = $root.add($path);
         # The example of Test::Doctest::Markdown is itself Markdown, in a fence that has to come off first
-        $readme = ~$_ with $readme.match(/'````markdown' \n <( .*? )> '````'/);
-        plan $readme.comb(/^^ '```raku'/).elems || 1;   # so that no example is missed, and there is at least one
-        doctest $readme, :file-name($path) }}
+        my $inner = $file.slurp.match(/'````markdown' \n <( .*? )> '````'/);
+        # So that no example is missed, and there is at least one
+        plan ($inner // $file.slurp).comb(/^^ '```raku'/).elems || 1;
+        $inner ?? doctest(~$inner, :file-name($path)) !! doctest($file) }}
