@@ -1,0 +1,5 @@
+use Test;
+use _ :Test;
+plan 6;
+
+doctest $?FILE.IO.parent(3).add('lib/Text/Wrap/README.md');

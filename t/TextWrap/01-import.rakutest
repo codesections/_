@@ -6,12 +6,12 @@ subtest "Importing with 'use'", {
       &wrap-words.&isa-ok: Code, "_ exports \&wrap-words" }
     { use _ <&wrap-words>;
       &wrap-words.&isa-ok: Code, "_ allows selective use of \&wrap-words" }
-    { use _;
+    { use Text::Wrap;
       &wrap-words.&isa-ok: Code, "Text::Wrap exports \&wrap-words" }
 }
 
 
 subtest "Importing with 'require'", {
     { require Text::Wrap;
-      &Text::Wrap::wrap-words.&isa-ok: Code, "Text::Wrap exposes \&_::wrap-words" }
+      &Text::Wrap::wrap-words.&isa-ok: Code, "Text::Wrap exposes \&Text::Wrap::wrap-words" }
 }
