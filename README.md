@@ -2,7 +2,7 @@
 
 `_` (pronounced "lowbar") is a meta utility package for the [Raku](https://raku.org) programming
 language.  Being _meta_ means that `_` is comprised of independent sub-packages, each with their own
-documentation and tests.  Being a _utility_ package means that each of `_`'s sub-packages is
+documentation and tests.  Being a _utility_ package means that each of `_`'s sub-packages
 provides some helper functionality — the type of functionality that, if it weren't in `_`, might
 live in a `./utils` directory or in a tiny module that would bloat your dependency tree.
 
@@ -22,7 +22,7 @@ sub-packages, I encourage you to do just that.
 
 However, just because you can doesn't mean that you must: each `_` sub-package is also documented in
 the accompanying `README` file located in its directory.  Similarly, as valuable as "proof by
-inspection" my be, it's no substitute for tests. (Recall [Knuth's
+inspection" may be, it's no substitute for tests. (Recall [Knuth's
 warning to a colleague](https://www-cs-faculty.stanford.edu/~knuth/faq.html): "Beware of bugs in the above code; I
 have only proved it correct, not tried it.").  Accordingly, each sub-package also has its own tests.
 
@@ -34,13 +34,19 @@ post](https://raku-advent.blog/unix_philosophy_without_leftpad_part2).
 
 ## Installation
 
-Install `_` with `$ zef install _:auth<github:codesections>`.
+Install `_` with
+
+```sh
+zef install '_:auth<zef:codesections>'
+```
+
+(The quotes keep the shell from reading `<` and `>` as redirections.)
 
 ## Usage
 
 To use `_`, you can import all of `_`'s non-test functions with `use _`, all of its test functions
 with `use _ :Test`, or both sets with `use _ :ALL`. This style of importing is intended for
-prototyping/experimentation when you are not which `_` functions you may use.
+prototyping/experimentation when you are not sure which `_` functions you may use.
 
 Alternatively, you can selectively import exported functions (or other symbols) by passing their
 name to the `use _` statement.  For example, here's how you could import the `&dbg` function from
@@ -48,7 +54,7 @@ the `Print::Dbg` sub-package and the `&wrap-words` function from the `Text::Wrap
 a fully-qualified use statement:
 
 ```raku
-use _:ver<0.0.1>:auth<fez:codesections> <&dbg &wrap-words>;
+use _:ver<0.0.3>:auth<zef:codesections> <&dbg &wrap-words>;
 ```
 
 This style of imports is intended for later in the development process/when you want to pin to an
@@ -59,31 +65,49 @@ exact `_` version and ensure that `_` does not cause unexpected name clashes.
 `_` includes the following sub-packages.  You can find more information about each one in
 the `README` file in its directory.
 
+  * `Control::Retry` - provides a `retry` function that runs a block again (after a growing delay) when it fails.
+    [README](https://github.com/codesections/_/blob/main/lib/Control/Retry/README.md);
+    [src](https://github.com/codesections/_/blob/main/lib/Control/Retry/Retry.rakumod)
+
+  * `Function::Memoize` - provides a `memoize` function that remembers the results of a slow function.
+    [README](https://github.com/codesections/_/blob/main/lib/Function/Memoize/README.md);
+    [src](https://github.com/codesections/_/blob/main/lib/Function/Memoize/Memoize.rakumod)
+
   * `Pattern::Match` - pattern match with Raku's full destructuring from signature
-    binding. [README](lib/Pattern/Match/README.md); [src](lib/Pattern/Match/Match.rakumod)
+    binding. [README](https://github.com/codesections/_/blob/main/lib/Pattern/Match/README.md); [src](https://github.com/codesections/_/blob/main/lib/Pattern/Match/Match.rakumod)
 
   * `Print::Dbg` - better print-line debugging than `.raku` or
-    `dd`. [README](lib/Print/Dbg/README.md); [src](lib/Print/Dbg/Dbg.rakumod)
+    `dd`. [README](https://github.com/codesections/_/blob/main/lib/Print/Dbg/README.md); [src](https://github.com/codesections/_/blob/main/lib/Print/Dbg/Dbg.rakumod)
 
   * `Self::Recursion` - provides `&_` as an alias for `&?ROUTINE` for anonymous self-recursion.
-    [README](lib/Self/Recursion/README.md); [src](lib/Self/Recursion/Recursion.rakumod)
+    [README](https://github.com/codesections/_/blob/main/lib/Self/Recursion/README.md); [src](https://github.com/codesections/_/blob/main/lib/Self/Recursion/Recursion.rakumod)
+
+  * `Text::Align` - provides an `align-columns` function that lines text up in left-, right-, or center-justified
+    columns.
+    [README](https://github.com/codesections/_/blob/main/lib/Text/Align/README.md);
+    [src](https://github.com/codesections/_/blob/main/lib/Text/Align/Align.rakumod)
 
   * `Text::Paragraphs` - provides a `paragraphs` function similar to
     [`lines`](https://docs.raku.org/routine/lines) except that it breaks text up into paragraphs
-    rather than lines. [README](lib/Text/Paragraphs/README.md); [src](lib/Text/Paragraphs/Paragraphs.rakumod)
+    rather than lines. [README](https://github.com/codesections/_/blob/main/lib/Text/Paragraphs/README.md); [src](https://github.com/codesections/_/blob/main/lib/Text/Paragraphs/Paragraphs.rakumod)
+
+  * `Text::Suggest` - provides a `did-you-mean` function that finds the closest matches for a misspelled word
+    (a better alternative to Rakudo's private `StrDistance`).
+    [README](https://github.com/codesections/_/blob/main/lib/Text/Suggest/README.md);
+    [src](https://github.com/codesections/_/blob/main/lib/Text/Suggest/Suggest.rakumod)
 
   * `Text::Wrap` - provides a `wrap-words` function that wraps text to a specified line length (a
-    better alternative to Rakudo's private `naive-word-wrapper`). [README](lib/Text/Wrap/README.md);
-    [src](lib/Text/Wrap/Wrap.rakumod)
+    better alternative to Rakudo's private `naive-word-wrapper`). [README](https://github.com/codesections/_/blob/main/lib/Text/Wrap/README.md);
+    [src](https://github.com/codesections/_/blob/main/lib/Text/Wrap/Wrap.rakumod)
 
   * `Test::Doctest::Markdown` - tests Raku code blocks from `README`s or other markdown files and,
     optionally, compares their output to `# OUTPUT: «…»`
-    comments. [README](lib/Test/Doctest/Markdown/README.md); [src](lib/Test/Doctest/Markdown/Markdown.rakumod)
+    comments. [README](https://github.com/codesections/_/blob/main/lib/Test/Doctest/Markdown/README.md); [src](https://github.com/codesections/_/blob/main/lib/Test/Doctest/Markdown/Markdown.rakumod)
 
   * `Test::Fluent` - A thin wrapper over [Test](https://docs.raku.org/type/Test) that lets you
     describe tests in [declarator
     comments](https://docs.raku.org/language/pod#index-entry-declarator_blocks_#=) (`#|`) and to
-    more fluently chain test methods.[README](lib/Test/Fluent/README.md); [src](lib/Test/Fluent/Fluent.md)
+    more fluently chain test methods. [README](https://github.com/codesections/_/blob/main/lib/Test/Fluent/README.md); [src](https://github.com/codesections/_/blob/main/lib/Test/Fluent/Fluent.rakumod)
 
 ## Contributing
 
@@ -109,6 +133,11 @@ You would be welcome to contribute to `_`'s development; you can help in any of 
 
   All `_` contributors agree to abide by the [Raku Code of
   Conduct](https://raku.github.io/Raku-Steering-Council/papers/CoC).
+
+## Security
+
+Please report security issues privately, as described in
+[SECURITY.md](https://github.com/codesections/_/blob/main/SECURITY.md).
 
 ## Roadmap
 

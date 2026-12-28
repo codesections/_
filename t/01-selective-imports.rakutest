@@ -1,7 +1,8 @@
 use Test;
 
-plan 4;
-my Str @exported-fns = <&wrap-words &dbg &choose &paragraphs &term:<&_>>;
+plan 5;
+my Str @exported-fns = <&wrap-words &dbg &choose &paragraphs &term:<&_>
+                       &retry &memoize &align-columns &did-you-mean>;
 
 subtest "Can use _ ok", {
     use-ok      '_',                    "Full import works";
@@ -11,7 +12,10 @@ subtest "Can use _ ok", {
     ok MY::<&choose>,     'use _ provides &choose';
     ok MY::<&paragraphs>, 'use _ provides &paragraphs';
     ok MY::<&term:<&_>>,  'use _ provides &term:<&_>';
-
+    ok MY::<&retry>,         'use _ provides &retry';
+    ok MY::<&memoize>,       'use _ provides &memoize';
+    ok MY::<&align-columns>, 'use _ provides &align-columns';
+    ok MY::<&did-you-mean>,  'use _ provides &did-you-mean';
 }
 
 subtest "Selective imports of single fn", {
@@ -22,3 +26,5 @@ subtest "Selective imports of many random fns", {
         use-ok "_ <$_>", "Can selectivly import '$_'" }}
 
 throws-like {EVAL q[ use _ <SR> ]}, X::Import::Positional, "Invalid submodules throw";
+throws-like {EVAL q[ use _ <&foo &dbg &bar> ]}, X::Import::Positional, "Several invalid symbols are all named",
+            message => /"'&foo', '&bar'"/;

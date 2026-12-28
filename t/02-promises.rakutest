@@ -1,0 +1,25 @@
+use Test;
+
+# `_` promises that each sub-package is a single file of at most 70 lines with no dependencies.
+my $root     = $?FILE.IO.parent(2);
+my %provides = Rakudo::Internals::JSON.from-json($root.add('META6.json').slurp)<provides>;
+my $core     = set <Test NativeCall Telemetry>;
+
+plan %provides.elems;   # one for each sub-package, and one for META6.json
+
+sub modules(IO::Path $_) {
+    .d ?? .dir(test => none('.', '..', '.precomp')).map(&modules).flat
+       !! |(.resolve.Str if .extension eq 'rakumod') }
+
+is-deeply modules($root.add: 'lib').sort.List, %provides.values.map({ $root.add($_).resolve.Str }).sort.List,
+          'META6.json lists every module';
+
+for %provides.sort.grep(*.key ne '_') -> (:key($name), :value($path)) {
+    subtest $name, {
+        my $file = $root.add: $path;
+        cmp-ok $file.lines.elems, '≤', 70, 'has no more than 70 lines';
+        ok $file.sibling('README.md').s,   'has a README';
+
+        my @names = $file.lines.map({ ~$0 if /^ \h* [use|need] \h+ (<[A..Z]> \w* ['::' \w+]*) / });
+        is-deeply @names.grep(* ∉ $core).grep({ %provides{$_}:!exists && $_ ne 'MONKEY' }).List, (),
+                  'depends only on core modules and other _ files' }}
