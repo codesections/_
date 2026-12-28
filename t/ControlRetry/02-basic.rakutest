@@ -1,0 +1,90 @@
+use _;
+use Test;
+plan 9;
+
+class X::Flaky is Exception { has $.n;  method message { "flaky $!n" } }
+sub returns-failure($n) { fail X::Flaky.new: :$n }
+
+#| Runs &retry with a block that fails $failures times; returns the number of runs, the value and the exception
+sub outcome($failures, *%options) {
+    my $runs  = 0;
+    my $value = try retry { die X::Flaky.new(:n($runs)) if ++$runs ≤ $failures; "ok" }, :delay(0), |%options;
+    %(:$runs, :$value, :error($! ?? $!.message !! '')) }
+
+subtest "Number of attempts", {
+    is-deeply outcome(0), %(:1runs, :value<ok>, :error('')),            "A success runs once";
+    is-deeply outcome(2), %(:3runs, :value<ok>, :error('')),            "Two failures and a success take 3 runs";
+    is-deeply outcome(9), %(:3runs, :value(Any), :error('flaky 3')),    "3 attempts by default; the last error";
+    is-deeply outcome(9, :1attempts), %(:1runs, :value(Any), :error('flaky 1')), ":attempts counts the first run";
+    is-deeply outcome(9, :attempts(∞)), %(:10runs, :value<ok>, :error('')),      ":attempts can be ∞" }
+
+subtest "Failures", {
+    my $runs = 0;
+    is retry({ ++$runs < 3 ?? returns-failure($runs) !! 'ok' }, :delay(0)), 'ok', "A returned Failure is retried";
+    is $runs, 3,                                                                  "… until the block succeeds";
+    throws-like { retry -> $n { returns-failure $n }, :delay(0) }, X::Flaky, :3n, "The last Failure is thrown";
+
+    $runs = 0;
+    try retry { $runs++; my \failure = returns-failure 1; failure.so; failure }, :delay(0);
+    is $runs, 3, "A Failure that the block has already looked at is still a Failure" }
+
+subtest "Return values", {
+    for Nil, Any, Int, False, 0, Empty -> Mu \value {
+        my $runs = 0;
+        ok retry({ $runs++; value }) =:= value, "{value.raku} is returned";
+        is $runs, 1,                            "… and is a success" }
+    is-deeply retry({ (1, 2).map(* + 1) }), (2, 3).Seq, "A Seq is returned unread" }
+
+subtest "The original backtrace", {
+    my $line;
+    sub breaks       { $line = $?LINE; die 'broken' }
+    sub breaks-softly { $line = $?LINE; fail 'broken' }
+    for &breaks, &breaks-softly -> &f {
+        try retry { f() }, :delay(0), :2attempts;
+        ok $!.backtrace.list.first({ .line == $line && .file.contains: '02-basic' }), "&f.name() is in the backtrace" }}
+
+subtest ":on", {
+    is outcome(9, :on(X::Flaky))<runs>,            3, "A type that matches";
+    is outcome(9, :on(X::AdHoc))<runs>,            1, "A type that doesn't";
+    is outcome(9, :on(X::AdHoc))<error>, 'flaky 1',   "… lets the exception through";
+    is outcome(9, :on(X::AdHoc | X::Flaky))<runs>, 3, "A junction that matches";
+    is outcome(9, :on(X::AdHoc | X::IO))<runs>,    1, "A junction that doesn't";
+    is outcome(9, :on(/'flaky 1'/))<runs>,         2, "A regex is matched against the message";
+    is outcome(9, :on({ .n < 2 }))<runs>,          2, "A block gets the exception" }
+
+subtest "Waiting", {
+    sub gaps(*%options) {
+        my @starts;
+        try retry { @starts.push: now; die 'again' }, :4attempts, |%options;
+        @starts.rotor(2 => -1).map({ .[1] - .[0] }).List }
+
+    # Only lower bounds: a busy machine can make any wait longer
+    given gaps(:delay(.02), :backoff(3)) {
+        cmp-ok .[0], '≥', .02, "The first wait is :delay";
+        cmp-ok .[1], '≥', .06, "The second is multiplied by :backoff";
+        cmp-ok .[2], '≥', .18, "The third is multiplied again" }
+    given gaps(:delay(.01)) { cmp-ok .[2], '≥', .04, ":backoff is 2 by default" }
+
+    my $start = now;
+    gaps :delay(1000), :max-delay(.01);
+    cmp-ok now - $start, '<', 500, ":max-delay limits every wait, the first included" }
+
+subtest "The attempt number and the topic", {
+    my @seen;
+    try retry -> $n { @seen.push: $n; die }, :delay(0);
+    is-deeply @seen, [1, 2, 3], "A block with a parameter gets the attempt number";
+    is (retry { $_ } given 'topic'), 'topic', "A block without one keeps the outer topic" }
+
+subtest "Control flow in the block", {
+    my @seen;
+    for ^3 { retry { next if $_ == 1; @seen.push: $_ } }
+    is-deeply @seen, [0, 2], "`next` applies to the caller's loop";
+    sub returns { retry { return 'early' }; 'late' }
+    is returns(), 'early',   "`return` returns from the caller" }
+
+subtest "Invalid settings", {
+    for \(:0attempts), \(:attempts(-1)), \(:attempts(1.5)), \(:attempts(NaN)), \(:delay(-1)), \(:backoff(-1)),
+        \(:max-delay(-1)), \(:atempts(2)) -> $options {
+        my $ran = False;
+        dies-ok { retry { $ran = True }, |$options }, "$options.raku() is an error";
+        nok $ran,                                     "… and the block doesn't run" }}
