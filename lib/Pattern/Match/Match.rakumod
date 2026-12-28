@@ -1,4 +1,10 @@
+sub EXPORT { Pattern::Match::keep-topics; Map.new }
 unit module Pattern::Match;
+
+# &choose reads its caller's $_, but Rakudo optimizes away a $_ that the caller doesn't mention: with
+# `for 1, 2 { choose -> 1 {…}, -> 2 {…} }`, &choose would see the $_ outside the `for`.  This turns that
+# optimization off, as setting the environment variable would, for code this process compiles from now on.
+our sub keep-topics { use nqp; nqp::bindkey(nqp::getenvhash(), 'RAKUDO_NO_LEX2LOCAL', '1') }
 
 #| Error for a shadowed pattern
 class X::PatternMatch::Unreachable is Exception is export {
@@ -17,7 +23,7 @@ class X::PatternMatch::NoMatch is Exception is export {
     method message { "Cannot match the pattern\n$.capture.gist.indent(4)\n"
                      ~"because none of these branches match:\n"
                      ~ @.branches.map(*.signature.gist).join("\n").indent(4)
-                     ~"\nIf you would like to provide a default pattern, you"
+                     ~"\nIf you would like to provide a default pattern, you "
                      ~"can do so with a capture:\n"
                      ~ '-> | { #`[code that handles default case] }'.indent(4) }
 }
@@ -34,22 +40,31 @@ sub shadows(&prior-fn, &cur-fn) {
             with $/  { (val ~$_).WHAT }
             else     { $param.type    }}}}
 
-    &prior-fn.signature ~~ &cur-fn.signature
-      or &prior-fn.signature.params.grep({ .sigil eq '$' && .type !=:= Any})
-         && &prior-fn.&signature-with-literals ~~ &cur-fn.signature
+    my @prior = &prior-fn.signature.params;
+    sub takes-name($param) { @prior.first: { .capture || .named && (.slurpy || .named_names ∩ $param.named_names) }}
+
+    # Signature smartmatches ignore these: how many arguments each takes, a `where` or sub-signature on a slurpy
+    # or a capture, that a coercion accepts more than its type, and the names of optional parameters
+    so &prior-fn.arity ≤ &cur-fn.arity && &prior-fn.count ≥ &cur-fn.count
+       && !@prior.first({ (.slurpy || .capture) && (.constraint_list || .sub_signature) })
+       && !&cur-fn.signature.params.first(*.coercive)
+       && &cur-fn.signature.params.grep(*.named).map(&takes-name).all
+       && (&cur-fn.signature ~~ &prior-fn.signature
+           # Type objects can't test a `where` clause in &prior-fn, and `:U` accepts every one of them
+           or !@prior.first({ .constraint_list || .modifier eq ':U' })
+              && &cur-fn.signature.params.grep({ .sigil eq '$' && .type !=:= Any})
+              && &cur-fn.&signature-with-literals ~~ &prior-fn.signature)
 }
 
 #| Run the first of the provided blocks with a signature that matches $topic
 our proto choose(|) is export {*}
-multi choose(:on($topic) is raw = callframe(2).my<$_>, *@fns where .grep(Block) == +$_) {
-    my (Bool $match-found, Mu $return-val) = (False, Mu);
-    for @fns -> &f {
-        # We need to run the full loop to find shadowed cases, so don't &last after finding a match
-        if @fns[$++^..*].first({.&shadows: &f}) -> $_ {
-           die X::PatternMatch::Unreachable.new: :shadowed(.signature) :prior(&f.signature) }
-        next if $match-found;
-        if try &f.cando($topic.List.Capture) ->$ (&fn) { $match-found = True;
-                                                         $return-val = fn |$topic }}
+multi choose(:on($topic) is raw = CALLER::CALLER::LEXICAL::<$_>, *@fns where .grep(Block) == +$_) {
+    for @fns.kv -> $i, &cur-fn {
+        with @fns.head($i).first({ .&shadows: &cur-fn }) -> &prior-fn {
+            die X::PatternMatch::Unreachable.new: :shadowed(&cur-fn.signature) :prior(&prior-fn.signature) }}
 
-    $match-found ?? $return-val !! die X::PatternMatch::NoMatch.new: :capture($topic.raku):branches[@fns]
+    my $args = $topic ~~ Capture ?? $topic !! $topic.List.Capture;
+    # Call &fn outside of any loop so that a `next` or `last` in it controls the caller's loop
+    with @fns.first({ try .cando($args) }) -> &fn { fn |$args }
+    else { die X::PatternMatch::NoMatch.new: :capture($topic.raku):branches[@fns] }
 }

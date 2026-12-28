@@ -1,0 +1,37 @@
+use Test;
+
+# Each way of importing &choose gets a process of its own, because loading Pattern::Match changes how
+# the rest of the process compiles.  No case mentions $_, since that would keep Rakudo from optimizing it away.
+my $cases = q:to/§eof/;
+    my %got;
+    given 404            { %got<given>        = choose -> 404 { 'found' }, -> | { 'default' } }
+    %got<do-given>     = do given 404 { choose -> 404 { 'found' }, -> | { 'default' } };
+    given 404            { %got<parens>       = (choose -> 404 { 'found' }, -> | { 'default' }).Str }
+    for 404              { %got<for>          = choose -> 404 { 'found' }, -> | { 'default' } }
+    with 404             { %got<with>         = choose -> 404 { 'found' }, -> | { 'default' } }
+    %got<map>          = (404,).map({ choose -> 404 { 'found' }, -> | { 'default' } }).head;
+    %got<modifier>     = (choose -> 404 { 'found' }, -> | { 'default' } given 404);
+    given 404 { if True  { %got<nested-if>    = choose -> 404 { 'found' }, -> | { 'default' } }}
+    given 404 { for 1 -> $n { %got<nested-for> = choose -> 404 { 'found' }, -> | { 'default' } }}
+    given 404            { %got<try>          = try choose -> 404 { 'found' }, -> | { 'default' } }
+    given 404            { %got<closure>      = (-> $n { choose -> 404 { 'found' }, -> | { 'default' } })(1) }
+    given 1 { given 404  { %got<inner-given>  = choose -> 404 { 'found' }, -> | { 'default' } }}
+    sub param($_)        { choose -> 404 { 'found' }, -> | { 'default' } }
+    %got<sub-param>    = param 404;
+    sub assigned         { $_ = 404; choose -> 404 { 'found' }, -> | { 'default' } }
+    %got<sub-assigned> = assigned;
+    sub own-topic        { choose -> 404 { 'leaked' }, -> | { 'found' } }
+    given 404            { %got<sub-has-its-own-topic> = own-topic }
+    say "{.key} {.value}" for %got.sort;
+    §eof
+
+plan 3;
+for 'Pattern::Match', '_ <&choose>', '_' -> $module {
+    todo "_ doesn't call Pattern::Match::keep-topics, so its users need :on" if $module.starts-with: '_';
+    my @lib  = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map({ "-I{.prefix}" });
+    my @got  = run($*EXECUTABLE, |@lib, '-e', "use $module; $cases", :out).out.lines;
+
+    subtest "choose finds its caller's topic after 'use $module'", {
+        plan 16;
+        is @got.elems, 15, 'every case ran';
+        for @got».words -> ($case, $result) { is $result, 'found', $case }}}

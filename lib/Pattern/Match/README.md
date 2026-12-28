@@ -21,18 +21,20 @@ for (:add(1, 5), :sub(9, 8), :mult(7, 7)) {
         say "{.value[0]} × {.value[1]} is {[×] .value}" }
     default  { die "Unknown op: $_" }
 }
+# OUTPUT: «1 + 5 is 6␤9 - 8 is 1␤7 × 7 is 49␤»
 ```
 
 You can write:
 
 ```raku
-use _ <&choose>;
+use Pattern::Match;
 for (:add(1, 5), :sub(9, 8), :mult(7, 7)) {
     choose -> :$add  ($a, $b) { say "$a + $b is {$a+$b}" },
            -> :$sub  ($a, $b) { say "$a - $b is {$a-$b}" },
            -> :$mult ($a, $b) { say "$a × $b is {$a×$b}" },
-           -> |cap            { die "Unknown op: " ~|cap }
+           -> |cap            { die "Unknown op: " ~cap.raku }
 }
+# OUTPUT: «1 + 5 is 6␤9 - 8 is 1␤7 × 7 is 49␤»
 ```
 
 `&choose` can work especially well with [formal
@@ -40,19 +42,23 @@ parameters](https://docs.raku.org/language/variables#index-entry-twigil_$:) and 
 signatures](https://docs.raku.org/language/functions#index-entry-@__).  Using those features, you
 could re-write the expression above as:
 
-
+<!--doctest hidden => 'use Pattern::Match;' -->
 ```raku
 for (:add(1, 5), :sub(9, 8), :mult(7, 7)) {
-    choose { say "$:add[0] + $:add[1] is {  [+] $add}"     },
+    choose { say "$:add[0] + $:add[1] is {  [+] $add[*]}"  },
            { say "$:sub[0] - $:sub[1] is {  [-] $sub[*]}"  },
            { say "$:mult[0] × $:mult[1] is {[×] $mult[*]}" },
-           { die "Unknown op: " ~@_                        }
+           { die "Unknown op: " ~%_                        }
 }
+# OUTPUT: «1 + 5 is 6␤9 - 8 is 1␤7 × 7 is 49␤»
 ```
+
+(The last block uses `%_` rather than `@_` because a `Pair` matches as a _named_ argument.)
 
 As with signatures, you can match against literals. Matches are evaluated from top to bottom (just
 as with `given`/`when`), so you can place more specific cases above more general ones:
 
+<!--doctest hidden => 'use Pattern::Match;' -->
 ```raku
 my $today = Date.new: '2021-12-11';
 say do given $today {
@@ -60,26 +66,28 @@ say do given $today {
            -> $ (12 :$month, :$day where 26..*, |) { "I hope you had a nice Christmas :)" },
            -> | { "Only {359 - .day-of-year} days 'till Christmas" }
     }
+# OUTPUT: «Only 14 days 'till Christmas␤»
 ```
 
 But if you put a more general type above specific type, it could make it impossible to match the
 more specific type.  This is known as "shadowing"; `&choose` will throw an error if it detects a
 shadowed case:
 
+<!--doctest hidden => 'use Pattern::Match;' -->
 ```raku
-my $today = Date.new: '2021-12-11';
-say do given $today {
+given Date.new: '2021-12-11' {
     choose -> | { "Only {359 - .day-of-year} days 'till Christmas" },
-           -> $ (12 :$month, 25 :$day, |)          { "Merry Christmas!" },
-           -> $ (12 :$month, :$day where 26..*, |) { "I hope you had a nice Christmas :)" },
-    }
+           -> $ (12 :$month, 25 :$day, |) { "Merry Christmas!" };
 
-# THROWS with this message:
-#   The pattern
-#     ($ (Int :$month where { ... }, Int :$day where { ... }, |))
-#   will never be matched because it is entirely shadowed by the prior pattern
-#     (|)
+    CATCH { when X::PatternMatch::Unreachable { say .message } }
+}
+# OUTPUT: «The pattern␤ ($ (Int :$month where { ... }, Int :$day where { ... }, |)) ␤will never be matched because it is entirely shadowed by the prior pattern␤ (|)␤»
 ```
+
+This detection can't catch everything.  In particular, it doesn't know what a `where` clause accepts:
+it won't tell you that `-> $ where 400..500` shadows `-> 404`.
+It also never reports a
+block that coerces a parameter, such as `-> Int() $`.
 
 `&choose` will also throw an error if the topic does not match any of the cases.  If you want to
 allow non-matching input, you can set a default pattern with `-> |` (as in the prior example).
@@ -89,19 +97,62 @@ means that, unlike `when` blocks, the conditional blocks must use [list
 syntax](https://docs.raku.org/language/list#Literal_lists) – that is, in the examples above, the
 **trailing commas are required** (except after the last block).
 
-If you don't care for the look of the `,`, you Raku allows you to separate list items with `;` so
+If you don't care for the look of the `,`, Raku allows you to separate list items with `;` so
 long as it's clear that the semicolon isn't ending a statement.  Here, this means using
-parenthesizes to call `&choose`; using this syntax, the first example could be written as:
+parentheses to call `&choose`; using this syntax, the first example could be written as:
 
+<!--doctest hidden => 'use Pattern::Match;' -->
 ```raku
 for (:add(1, 5), :sub(9, 8), :mult(7, 7)) {
-    choose( { say "$:add[0] + $:add[1] is {  [+] $add}"     };
+    choose( { say "$:add[0] + $:add[1] is {  [+] $add[*]}"  };
             { say "$:sub[0] - $:sub[1] is {  [-] $sub[*]}"  };
             { say "$:mult[0] × $:mult[1] is {[×] $mult[*]}" };
-            { die "Unknown op: " ~@_                        })
+            { die "Unknown op: " ~%_                        })
 }
+# OUTPUT: «1 + 5 is 6␤9 - 8 is 1␤7 × 7 is 49␤»
 ```
 
 In all of the examples above, `&choose` has matched against `$_` (the current topic), which is its
 default behavior.  But if you want it to match on some other value, you can pass that value with the
 `:on` named parameter.
+
+<!--doctest hidden => 'use Pattern::Match;' -->
+```raku
+sub describe($response) {
+    choose :on($response),
+           -> 200, $body      { "Got $body" },
+           -> 404, |          { "Not found" },
+           -> Int $status, |  { "Unexpected status: $status" }
+}
+say describe (200, 'some text'); # OUTPUT: «Got some text␤»
+say describe (404, '');          # OUTPUT: «Not found␤»
+say describe (500, '');          # OUTPUT: «Unexpected status: 500␤»
+```
+
+### How the topic becomes arguments
+
+`&choose` calls the block with the topic's elements as its arguments: a list supplies one positional
+argument per element, a `Pair` or a hash supplies named arguments, and any other single value is one
+positional argument.  So `-> $a, $b` matches `(1, 2)` but `-> @list` does not; to match a list as a
+whole, use `-> *@list`.
+
+### Import `Pattern::Match` directly, or pass the topic
+
+Since Raku 6.d, Rakudo is free to optimize away a `$_` that your code sets but never mentions – and in
+`for @ops { choose … }`, only `&choose` uses the `$_`.  `&choose` would then match against the topic
+_outside_ the `for`, without any error.  To prevent that, `use Pattern::Match` turns this optimization (the
+“lowering” of lexical variables) off for the code that the process compiles from then on, just as the
+`RAKUDO_NO_LEX2LOCAL` environment variable does.  That has two costs: some code, such as a tight loop, may
+run more slowly, and `&_` (from `Self::Recursion`) no longer works inside an `if` or another nested block.
+
+`use _` doesn't turn the optimization off, and neither does `require Pattern::Match`.  If you get `&choose`
+in one of those ways, pass the topic yourself:
+
+```raku
+use _ <&choose>;
+for 400, 404 {
+    say choose :on($_), -> 400 { 'Bad request' },
+                        -> 404 { 'Not found' }
+}
+# OUTPUT: «Bad request␤Not found␤»
+```
