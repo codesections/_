@@ -9,9 +9,9 @@ sub splits-into(Str $text, @paragraphs, :@unchomped) {
     $path.spurt: $text;
 
     # (Each Handle is closed, because Windows can't replace a file that is still open)
-    for (Str        => { $text.&paragraphs: |%_ },
-         IO::Path   => { $path.&paragraphs: |%_ },
-         IO::Handle => { $path.open.&paragraphs: :close, |%_ }) -> (:key($type), :value(&split)) {
+    for (Str    => { $text.&paragraphs: |%_ },
+         Path   => { $path.&paragraphs: |%_ },
+         Handle => { $path.open.&paragraphs: :close, |%_ }) -> (:key($type), :value(&split)) {
         split().&is-deeply:                     @paragraphs,     $type;
         split(:limit(2)).&is-deeply:          @paragraphs[^2], "$type with :limit";
         split(:!chomp).&is-deeply:            @unchomped,      "$type with :!chomp keeps all whitespace";
