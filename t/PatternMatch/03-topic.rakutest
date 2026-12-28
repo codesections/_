@@ -25,7 +25,7 @@ my $cases = q:to/§eof/;
     say "{.key} {.value}" for %got.sort;
     §eof
 
-plan 3;
+plan 4;
 for 'Pattern::Match', '_ <&choose>', '_' -> $module {
     my @lib  = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map({ "-I{.prefix}" });
     my @got  = run($*EXECUTABLE, |@lib, '-e', "use $module; $cases", :out).out.lines;
@@ -34,3 +34,17 @@ for 'Pattern::Match', '_ <&choose>', '_' -> $module {
         plan 16;
         is @got.elems, 15, 'every case ran';
         for @got».words -> ($case, $result) { is $result, 'found', $case }}}
+
+# A module is precompiled in a process of its own
+given $*TMPDIR.add("lowbar-topic-$*PID-{(^10⁹).pick}") -> $dir {
+    sub delete-tree(IO::Path $_) { if .d && !.l { .dir.map(&delete-tree).sink; .rmdir } else { .unlink } }
+    LEAVE delete-tree($dir) if $dir.e;
+    $dir.mkdir;
+    $dir.add('UsesChoose.rakumod').spurt: q:to/§eof/;
+        unit module UsesChoose;
+        use _ <&choose>;
+        our sub names { eager gather for 400, 404 { take choose -> 400 { 'bad' }, -> 404 { 'lost' }, -> | { 'other' } } }
+        §eof
+    my @lib = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map({ "-I{.prefix}" });
+    is run($*EXECUTABLE, "-I$dir", |@lib, '-e', 'use UsesChoose; print UsesChoose::names()', :out).out.slurp(:close),
+       'bad lost', 'choose finds the topic inside a precompiled module'; }

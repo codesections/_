@@ -34,5 +34,5 @@ sub ran(Str $code, Str :$hidden = ‘’) {
     my @lib     = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map({ “-I{.prefix}” });
     my $proc    = run $*EXECUTABLE, |@lib, ‘-e’, $version ~ ‘@*ARGS[0].EVAL’, “$hidden $code”, :merge;
     my $printed = $proc.out.slurp(:close);
-    %(:$printed, :status($proc.exitcode))
+    %(:$printed, :status($proc.exitcode || $proc.signal))
 }

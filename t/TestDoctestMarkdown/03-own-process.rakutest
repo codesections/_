@@ -1,5 +1,5 @@
 use Test;
-plan 10;
+plan 11;
 
 #| What &doctest reports about these code blocks, each given without its fence
 sub report(*@blocks) {
@@ -30,3 +30,6 @@ is-deeply results(“```rakudoc\n=head1\n```\n~~~raku\nsay 1\n~~~\n”), (‘ok�
 my $block = “```raku\nsay \$x # OUTPUT: «7»\n```\n”;
 is-deeply results(“<!--doctest hidden => 'my \$x = 7;' -->\n$block”),   (‘ok’,), ‘Hidden code runs first’;
 is-deeply results(“<!-- doctest \{hidden => 'my \$x = 7;'} -->\n$block”), (‘ok’,), ‘… in braces as well’;
+
+if $*DISTRO.is-win { skip 'Windows has no signals' }
+else { is-deeply report(‘run "kill", "-9", ~$*PID; sleep 5’), (‘not ok’,), ‘A block killed by a signal fails’ }

@@ -5,7 +5,7 @@
   ],
   "build-depends" : [ ],
   "depends" : [ ],
-  "description" : "A meta package for zero-dependency micro packages of under 70 lines of code",
+  "description" : "A meta package for zero-dependency micro packages of at most 70 lines of code",
   "license" : "Artistic-2.0",
   "name" : "_",
   "perl" : "6.d",

@@ -146,5 +146,6 @@ _outside_ the `for`, without any error.  To prevent that, importing `&choose` (w
 code that the process compiles from then on, just as the `RAKUDO_NO_LEX2LOCAL` environment variable does.
 Some code may run slightly more slowly as a result.
 
-`require Pattern::Match` doesn't turn the optimization off.  If you get `&choose` that way, pass the topic
-yourself, with `:on($_)`.
+`require` doesn't turn the optimization off, and neither does a module of yours that re-exports `&choose`.  Such
+a module can call `Pattern::Match::keep-topics` in its `sub EXPORT`; otherwise, pass the topic yourself, with
+`:on($_)`.
