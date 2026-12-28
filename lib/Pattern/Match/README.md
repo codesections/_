@@ -81,7 +81,7 @@ given Date.new: '2021-12-11' {
 
     CATCH { when X::PatternMatch::Unreachable { say .message } }
 }
-# OUTPUT: «The pattern␤ ($ (Int :$month where { ... }, Int :$day where { ... }, |)) ␤will never be matched because it is entirely shadowed by the prior pattern␤ (|)␤»
+# OUTPUT: «The pattern␤    ($ (Int :$month where { ... }, Int :$day where { ... }, |))␤will never be matched because it is entirely shadowed by the prior pattern␤    (|)␤»
 ```
 
 This detection can't catch everything: `&choose` throws that error only when it is certain that the prior

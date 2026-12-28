@@ -1,9 +1,9 @@
 use Test;
 use Pattern::Match;
 
-plan 7;
+plan 8;
 subtest "Topics of different types", {
-    plan 14;
+    plan 16;
     is (choose :on((a => 1)),      -> :$a          { "a=$a" }),      'a=1',     'Pair';
     is (choose :on({:1a, :2b}),    -> :$a, :$b     { "$a $b" }),     '1 2',     'Hash';
     is (choose :on((:1a, :2b)),    -> :$a, :$b     { "$a $b" }),     '1 2',     'list of Pairs';
@@ -14,6 +14,8 @@ subtest "Topics of different types", {
     is (choose :on(\(1, :2b)),     -> $a, :$b      { "$a $b" }),     '1 2',     'Capture, with its named arguments';
     is (choose :on(()),            -> $a { 'one' }, -> { 'none' }),  'none',    'empty List';
     is (choose :on(Int),           -> Int:D $ { 'D' }, -> Int:U $ { 'U' }), 'U', 'type object';
+    is (choose :on(Hash),          -> Hash:U $ { 'U' }, -> | { 'default' }), 'U', 'type object Hash';
+    is (choose :on(5),             -> $ ($a, $b) { 'two' }, -> | { 'default' }), 'default', 'value that a sub-signature cannot unpack';
     is (choose :on(0),             -> 0 { 'zero' }, -> | { 'default' }), 'zero', 'false value';
     is (choose :on('b'),           -> 'a' { 1 }, -> 'b' { 2 }),      2,         'Str literal';
     is (choose :on(Date.new: '2021-12-25'), -> $ (12 :$month, 25 :$day, |) { 'Christmas' }), 'Christmas', 'object';
@@ -30,7 +32,7 @@ subtest "What happens in a branch reaches the caller", {
     throws-like { choose :on(1), -> 1 { die 'boom' }, -> | { 'default' } }, X::AdHoc, message => 'boom',
                 'an exception is not swallowed';
     throws-like { choose :on(1), -> 1 { choose :on(2), -> 3 { } }, -> | { 'default' } },
-                X::PatternMatch::NoMatch, capture => '2', 'nor is a nested NoMatch';
+                X::PatternMatch::NoMatch, capture => \(2), 'nor is a nested NoMatch';
     my @kept;
     for 1..3 { choose -> 2 { next }, -> | { };  @kept.push: $_ }
     is-deeply @kept, [1, 3], '`next` moves the loop of the caller on';
@@ -110,10 +112,18 @@ subtest "Imported with need and import", {
     is found('import Pattern::Match', ':on($_),'), 'found',                             ':on($_) finds the topic';
     is found('BEGIN Pattern::Match::keep-topics; import Pattern::Match'), 'found',      'so does keep-topics'; }
 
-subtest "Message of NoMatch", {
+subtest "Wrong arguments", {
     plan 4;
+    throws-like { choose :on(1), -> 1 { }, 42 },  X::TypeCheck, got => 42, 'a value that is not a block';
+    throws-like { choose :on(1), -> 1 { }, Int }, X::TypeCheck,            'a type object';
+    throws-like { choose :onn(1), -> 1 { } },     Exception, message => /'onn'/, 'a misspelt :on';
+    throws-like { choose :on(1) },                X::PatternMatch::NoMatch,      'no blocks'; }
+
+subtest "Message of NoMatch", {
+    plan 5;
     try choose :on((1, 2).map: * + 1), -> $a { };
-    like $!.message, /'(2, 3)'/,       'shows the values of a Seq';
+    like $!.message, /'\(2, 3)'/,      'shows how a Seq was taken apart';
+    is-deeply $!.capture, \(2, 3),     'has the arguments themselves';
     try choose :on(418), -> 400 { }, -> 404 { };
     like $!.message, /418/,            'names the topic';
     like $!.message, /400 .* 404/,     'names the branches';
