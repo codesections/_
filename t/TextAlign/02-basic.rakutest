@@ -29,6 +29,10 @@ subtest "Invalid arguments", {
         for Str, Any, Nil, ('left', Any, 'left');
     throws-like { $text.&align-columns(:justify<left right>) },         X::AdHoc, message => /'3 columns'.*2/,
                 "too few values";
+    throws-like { align-columns <a b c> },                              X::AdHoc, message => /'"a"'.*'trailing comma'/,
+                "a single row without a trailing comma";
+    throws-like { align-columns $text.lines },                          X::AdHoc, message => /'"The quick fox"'/,
+                "lines instead of rows";
     dies-ok { $text.&align-columns(:gap(-1)) },          "a negative gap";
     dies-ok { $text.&align-columns(:justfy<right>) },    "a misspelled option";
     dies-ok { [<a b>, <c d>].&align-columns(:separator(',')) }, "a separator for rows that are split already";
@@ -52,6 +56,7 @@ subtest "Lists of rows", {
         "New York 8.5\nOhio      11",                                                "cells with spaces, and numbers";
     (1..2).map({ ($_, 10 ** $_).Seq }).&align-columns(:justify<right>).&is: "1  10\n2 100", "a Seq of Seqs";
     [<a b c>,].&align-columns.&is:                             "a b c",              "a single row";
+    "a b\nccc d".match(/(\w+) ' ' (\w+)/, :g).&align-columns.&is: "a   b\nccc d", "a Match for each row";
     [<a>, (), <bbb c>, <d e f>].&align-columns.&is:            "a\n\nbbb c\nd   e f", "rows of unequal lengths";
 }
 

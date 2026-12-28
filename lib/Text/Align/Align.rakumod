@@ -7,12 +7,15 @@ multi align-columns(Str:D $text, :$separator, |options) {
 }
 
 multi align-columns(@rows, :$justify = 'left', UInt:D :$gap = 1 --> Str:D) {
+    die "Expected a list of cells for each row, not a Str like {@rows.head.raku} (a single row needs a trailing comma)"
+        if @rows && all(@rows) ~~ Str;
+
     my @cells   = @rows.map({ [.list.map(*.Str)] });
     my @widths  = roundrobin(@cells.map(*.list)).map({ .map(&display-length).max });
     my @justify = $justify ~~ Iterable ?? |$justify !! $justify xx (+@widths || 1); # checked without rows, too
 
     die "Cannot justify a column {.raku} (only 'left', 'right' or 'center')"
-        unless .defined && $_ eq any <left right center> for @justify;
+        unless $_ ~~ any <left right center> for @justify;
     die "There are {+@widths} columns, but :justify has only {+@justify} values"
         if @justify < @widths;
 
