@@ -31,12 +31,14 @@ subtest "What is found", {
 subtest ":skip", {
     is-deeply found(:skip(*.basename eq 'sub')), <a.md b.txt sub.txt z/e.txt>, "A skipped directory isn't entered";
     is-deeply found(:skip(*.basename eq 'sub'), :test(*.d)), <empty z>,        "… or listed";
-    is-deeply found(:skip(/'.txt' $/)), ('a.md',),                             ":skip applies to files too" }
+    is-deeply found(:skip(/'.txt' $/)), ('a.md',),                             ":skip applies to files too";
+    is-deeply found(:skip(any(/'.md' $/, *.basename eq 'sub'))), <b.txt sub.txt z/e.txt>, ":skip can be a junction" }
 
-subtest "A :test or :skip that would match no name", {
-    for \(:skip<sub>), \(:skip<sub z>), \(:skip(any <sub z>)), \(:test<a.md>) -> $options {
+subtest "A :test or :skip that is a string or a list", {
+    for \(:skip<sub>), \(:skip<sub z>), \(:skip['sub']), \(:test<a.md>) -> $options {
         throws-like { find-files($root, |$options).^name }, Exception, message => /basename/,
-                    "$options.raku() is refused at once, with a hint" }}
+                    "$options.raku() is refused at once, with a hint" }
+    is-deeply found(:test(none(/'.txt' $/, *.d))), ('a.md',), "A junction is not, though it matches no string" }
 
 subtest "The start", {
     is-deeply find-files($root.Str).map(*.Str).List, find-files($root).map(*.Str).List, "A string is fine";
