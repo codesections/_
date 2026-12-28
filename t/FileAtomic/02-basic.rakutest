@@ -1,26 +1,17 @@
 use _;
 use Test;
-plan 9;
+plan 10;
 
 my $root     = $?FILE.IO.parent(3);
-my $no-links = ‘this system makes no symbolic links for us’;
+my $can-link = with-tempdir { so .add(‘nowhere’).symlink(.add(‘link’)) };
 
-# Everything that the tests write is in $world, which goes at the end
-my $world = $*TMPDIR.add(“lowbar-atomic-test-$*PID-{(^10⁹).pick}”);
-sub delete-tree(IO::Path $_) { if .l or !.d { .unlink } else { .chmod(0o700); .dir.eager.map(&delete-tree); .rmdir } }
-END delete-tree($_) with $world;
-$world.mkdir;
-my $can-link = so $world.add(‘nowhere’).symlink($world.add(‘link-probe’));
-
-#| A new directory in $world
-sub place(Str $name) { $world.add($name).mkdir }
+#| A subtest with a new directory to write in, which goes when the subtest ends
+sub subtest-in-dir(Str $description, &tests) { subtest $description, { with-tempdir &tests } }
 #| The names in a directory
 sub names(IO::Path $dir) { $dir.dir».basename.sort.List }
-#| Whether this user can do what a file's or a directory's mode forbids (root can, and so can anyone on some systems)
-sub mode-is-ignored(&attempt) { so try attempt() }
 
-subtest “Writing”, {
-    my $file = place(‘writing’).add(‘file’);
+subtest-in-dir “Writing”, -> $dir {
+    my $file = $dir.add(‘file’);
     is-deeply spurt-atomically($file, “first\n”), True,   “&spurt-atomically returns True”;
     is $file.slurp, “first\n”,                            “It makes a file that isn't there yet”;
     spurt-atomically $file, “second\n”;
@@ -31,12 +22,12 @@ subtest “Writing”, {
     is-deeply $file.slurp(:bin).list, (0, 255, 10, 13),   “A Blob is written as it is”;
     spurt-atomically $file, ‘’;
     is $file.s, 0,                                        “The contents can be empty”;
-    is-deeply names($file.parent), (‘file’,),             “No other file is left beside it”;
-    indir $file.parent, { spurt-atomically ‘relative’, ‘x’ };
+    is-deeply names($dir), (‘file’,),                     “No other file is left beside it”;
+    indir $dir, { spurt-atomically ‘relative’, ‘x’ };
     is $file.sibling(‘relative’).slurp, ‘x’,              “A relative path is seen from the current directory” }
 
-subtest “Encodings”, {
-    my $file = place(‘encodings’).add(‘file’);
+subtest-in-dir “Encodings”, -> $dir {
+    my $file = $dir.add(‘file’);
     my @expected = \(“é\n”)                    => (0xC3, 0xA9, 0x0A),
                    \(“é\n”, :enc<utf8>)        => (0xC3, 0xA9, 0x0A),
                    \(“é\n”, :enc<latin1>)      => (0xE9, 0x0A),
@@ -47,9 +38,8 @@ subtest “Encodings”, {
         spurt-atomically $file, |$arguments;
         is-deeply $file.slurp(:bin).list, @bytes.List, “$arguments.raku() gives the bytes @bytes.fmt(‘%02X’)” }}
 
-subtest “The mode”, {
-    my $dir = place ‘mode’;
-    if $*DISTRO.is-win { skip ‘Windows has no such modes’, 6 }
+subtest-in-dir “The mode”, -> $dir {
+    if $*DISTRO.is-win { skip ‘Windows has no such modes’ }
     else {
         for 0o600, 0o640, 0o664, 0o755 -> $mode {
             given $dir.add(‘file’) { .spurt(‘old’); .chmod($mode);
@@ -62,8 +52,18 @@ subtest “The mode”, {
         spurt-atomically $dir.add(‘new’), ‘x’;
         is $dir.add(‘new’).mode, $dir.add(‘spurted’).mode, “A new file gets the mode that `spurt` gives one” }}
 
-subtest “Links”, {
-    my $dir = place ‘links’;
+subtest-in-dir “The contents of a private file”, -> $dir {
+    if $*DISTRO.is-win { skip ‘Windows has no such modes’ }
+    else {
+        given $dir.add(‘file’) { .spurt(‘old’); .chmod(0o600) }
+        my $contents = Blob.allocate(5_000_000, 1);   # so large that the loop below sees the new file while it grows
+        my $writer   = start { spurt-atomically $dir.add(‘file’), $contents for ^20 };
+        my %modes;
+        repeat { for $dir.dir { try %modes{.mode}++ if .s }} until $writer;
+        await $writer;
+        is-deeply %modes.keys.List, (‘0600’,), “No file that holds any of them was ever open to others” }}
+
+subtest-in-dir “Links”, -> $dir {
     if $can-link {
         my ($target, $link, $second, $relative, $upward) =
             <target link second relative sub/upward>.map({ $dir.add($_) });
@@ -84,7 +84,7 @@ subtest “Links”, {
             spurt-atomically $dir.add(‘to-directory/file’), ‘in a linked directory’;
             is $real.add(‘file’).slurp, ‘in a linked directory’, “A link to the directory is followed too”;
             ok $dir.add(‘to-directory’).l,                       “… and stays”; }
-        else { skip ‘Rakudo makes no link to a directory that can be followed here’, 2 }
+        else { skip ‘Rakudo makes no link to a directory that can be followed here’ }
 
         my @before = names $dir;
         $dir.add(‘missing’).symlink($dir.add(‘to-nothing’));
@@ -94,7 +94,7 @@ subtest “Links”, {
             throws-like { spurt-atomically $dir.add($name), ‘x’ }, Exception, message => /‘leads to no file’/,
                         “The link ‘$name’ is refused” }
         is-deeply names($dir), (|@before, |<to-nothing to-a-link-to-nothing loop>).sort.List, “… and nothing is made” }
-    else { skip $no-links, 14 }
+    else { skip ‘this system makes no symbolic links for us’ }
 
     my ($file, $other) = <file other-name>.map({ $dir.add($_) });
     $file.spurt(‘old’);
@@ -103,8 +103,7 @@ subtest “Links”, {
         is ($file.slurp, $other.slurp), <new old>, “Another name of the file (a hard link) keeps the old contents” }
     else { skip ‘this system makes no hard links for us’ }}
 
-subtest “Failures leave everything as it was”, {
-    my $dir  = place ‘failures’;
+subtest-in-dir “Failures leave everything as it was”, -> $dir {
     my $file = $dir.add(‘file’);
     $dir.add(‘directory’).mkdir.add(‘inside’).spurt(‘kept’);
     spurt-atomically $file, ‘old’;
@@ -116,6 +115,7 @@ subtest “Failures leave everything as it was”, {
                    ‘An unknown encoding’         => { spurt-atomically $file, ‘x’, :enc<no-such-encoding> },
                    ‘An encoding that is no Str’  => { spurt-atomically $file, ‘x’, :enc(42) },
                    ‘Contents that are no Str or Blob’ => { spurt-atomically $file, 42 },
+                   ‘Contents that are undefined’ => { spurt-atomically $file, Blob },
                    ‘An unknown option’           => { spurt-atomically $file, ‘x’, :append };
     for @failures -> (:key($what), :value(&attempt)) {
         my $returned = try attempt();
@@ -124,20 +124,31 @@ subtest “Failures leave everything as it was”, {
         ok $dir.add(‘directory/inside’).slurp eq ‘kept’ && names($dir) eqv @before.List, “… and so is all around it” }
     throws-like { spurt-atomically $dir.add(‘directory’), ‘x’ }, X::IO::Rename,
                 “The exception is the one of the step that failed”;
+    for Str, Blob -> $undefined {
+        throws-like { spurt-atomically $file, $undefined }, X::TypeCheck::Binding::Parameter,
+                    “Contents that are an undefined $undefined.^name() are refused at the call” }
 
-    $file.chmod(0o444);
-    if mode-is-ignored { $file.open(:a).close } { skip ‘this user can write to a write-protected file’, 2 }
+    $file.chmod(0o444);   # (root can do what a mode forbids, and so can anyone on some systems)
+    if try $file.open(:a).close { skip ‘this user can write to a write-protected file’ }
     else { throws-like { spurt-atomically $file, ‘new’ }, Exception, message => /‘write-protected’/,
                        “A write-protected file is refused”;
            ok $file.slurp eq ‘old’ && names($dir) eqv @before.List, “… and everything is as it was” }
     $file.chmod(0o644);
 
     $dir.chmod(0o555);
-    if mode-is-ignored { $dir.add(‘probe’).open(:x).close; $dir.add(‘probe’).unlink } {
-        skip ‘this user can write in a write-protected directory’, 2 }
+    if try $dir.add(‘probe’).open(:x).close { skip ‘this user can write in a write-protected directory’ }
     else { dies-ok { spurt-atomically $file, ‘new’ },              “No file in a write-protected directory is replaced”;
            ok $file.slurp eq ‘old’ && names($dir) eqv @before.List, “… and everything is as it was” }
-    $dir.chmod(0o755) }
+    $dir.chmod(0o755);
+
+    my ($pipe, $link) = <pipe to-pipe>.map({ $dir.add($_) });
+    if !$*DISTRO.is-win && (try so run ‘mkfifo’, ~$pipe, :!err) {
+        $pipe.symlink($link) if $can-link;
+        for $pipe, |($link if $can-link) -> $path {
+            throws-like { spurt-atomically $path, ‘x’ }, Exception, message => /‘a pipe’/,
+                        “A named pipe is refused at ‘$path.basename()’” }
+        nok $pipe.f, “… and is a pipe still” }
+    else { skip ‘this system makes no named pipes for us’ }}
 
 #| Whether $text is one of the complete versions that the writers below write: one letter $size times, and a newline
 sub is-whole(Str $text, Int :$size!) { $text eq $text.substr(0, 1) x $size ~ “\n” }
@@ -150,8 +161,8 @@ my $writer = ‘use _ <&spurt-atomically>;
 sub writing(IO::Path $file, Str $letter, Int :$size!, Int :$times!) {
     Proc::Async.new($*EXECUTABLE, “-I$root”, ‘-e’, $writer, ~$file, $letter, $size, $times) }
 
-subtest “Readers and writers at once”, {
-    my $file = place(‘at-once’).add(‘file’);
+subtest-in-dir “Readers and writers at once”, -> $dir {
+    my $file = $dir.add(‘file’);
     my $size = 300_000;
     spurt-atomically $file, ‘z’ x $size ~ “\n”;
     my @writers = <a b c>.map({ given writing($file, $_, :$size, :40times) { .stdout.tap; .start } });
@@ -168,13 +179,13 @@ subtest “Readers and writers at once”, {
     is %reads<torn> // 0, 0,                “… and was whole each time, never empty or cut short”;
     cmp-ok @versions.unique.elems, ‘>’, 1,  “… with the contents of {@versions.unique.elems} writers”;
     ok is-whole($file.slurp, :$size),       “It is whole at the end”;
-    if $*DISTRO.is-win { skip ‘on Windows a file that somebody has open cannot be replaced’, 2 }
+    if $*DISTRO.is-win { skip ‘on Windows a file that somebody has open cannot be replaced’ }
     else { is %reads<failed> // 0, 0,                  “No read failed”;
            ok @ended.all.so,                           “… and no writer” }
-    is-deeply names($file.parent), (‘file’,),          “No other file is left” }
+    is-deeply names($dir), (‘file’,),                  “No other file is left” }
 
-subtest “A program that is killed while it writes”, {
-    my $file = place(‘killed’).add(‘file’);
+subtest-in-dir “A program that is killed while it writes”, -> $dir {
+    my $file = $dir.add(‘file’);
     my $size = 20_000_000;   # so that most of the program's time goes into writing
     spurt-atomically $file, ‘z’ x $size ~ “\n”;
     my @whole = (^6).map: -> $n {
@@ -184,15 +195,13 @@ subtest “A program that is killed while it writes”, {
         is-whole $file.slurp, :$size }
     is @whole.grep(?*).elems, 6, “After each of 6 kills, the file is whole” }
 
-subtest “Several files at once”, {
-    my $dir = place ‘several’;
+subtest-in-dir “Several files at once”, -> $dir {
     await (^8).map: -> $n { start { spurt-atomically $dir.add(“file-$n”), “contents $_ of $n” for ^25 } };
     is-deeply $dir.dir.sort».slurp.List, (^8).map({ “contents 24 of $_” }).List,
               “8 threads each write their own file 25 times”;
     is names($dir).elems, 8, “… and leave nothing else” }
 
-subtest “A name that is taken”, {
-    my $dir = place ‘taken’;
+subtest-in-dir “A name that is taken”, -> $dir {
     $dir.add(‘directory’).mkdir;
     #| Why a file can't replace the directory.  Since the same seed gives the same name (once Rakudo has warmed
     #| up), the new file of each attempt has the same name, which the exception for the failed rename tells
