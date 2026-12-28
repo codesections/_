@@ -27,12 +27,14 @@ subtest "Comparing keys", {
     is group-adjacent((1, '1', 1.0, <1>)).elems, 4,                "Keys of different types differ";
     is group-adjacent(^4, :by({ $_ div 2, 'x' })).elems, 2,        "Lists with equal elements are equal";
     is group-adjacent(^4, :by({ [$_ div 2] })).elems, 2,           "… and so are arrays";
-    is group-adjacent(^4, :by({ Date.new(2026, 1, 1 + $_ div 2) })).elems, 2, "… and dates" }
+    is group-adjacent(^4, :by({ Date.new(2026, 1, 1 + $_ div 2) })).elems, 2, "… and dates";
+    throws-like { group-adjacent(('ab',), :by(*.comb)).eager }, X::AdHoc, message => /'.List'/, "A Seq is an error";
+    throws-like { group-adjacent(<1 x>, :by(+*)).eager }, X::Str::Numeric, "A Failure from :by is thrown" }
 
 subtest "Undefined values", {
     is-deeply group-adjacent((Any, Any, 1)).List, ((Any) => (Any, Any), 1 => (1,)), "An undefined first key";
     is-deeply group-adjacent((1, Nil, Nil)).List, (1 => (1,), (Nil) => (Nil, Nil)), "Nil stays Nil";
-    is-deeply group-adjacent((Int, Str)).List, ((Int) => (Int,), (Str) => (Str,)),  "Type objects differ" }
+    is-deeply group-adjacent((Int, Seq)).List, ((Int) => (Int,), (Seq) => (Seq,)),  "Type objects differ" }
 
 subtest "Laziness", {
     my $calls = 0;

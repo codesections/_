@@ -5,7 +5,8 @@ our sub group-adjacent(@list, :&by = *.self --> Seq) is export {
         my $key;
         my @group is default(Nil);           # so that a Nil in the list stays Nil
         for @list -> \value {
-            my \next-key = by(value)<>;      # <> because a variable that &by returns may change later
+            my \next-key = by(value).self<>; # .self throws a Failure; <> since a variable from &by may change later
+            die "group-adjacent can't compare a Seq as a key; make :by return a List, with .List" if next-key ~~ Seq:D;
             if @group and next-key !eqv $key {
                 take ($key => @group.List);  # .List makes a copy
                 @group = () }
