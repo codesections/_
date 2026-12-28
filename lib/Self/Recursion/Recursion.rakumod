@@ -6,16 +6,19 @@ class X::_::Unsupported is Exception is export {
                      ~"work with \&_.  Either use \&?ROUTINE instead, or add a proto with " ~ '{{*}}' }
 }
 
-#| The routine that lexically encloses the call (or, outside of any routine, the calling block)
+#| The routine that lexically encloses the call (or, outside of any routine, the closest block that requires
+#| an argument – and thus not the block of an `if`)
 our sub term:<&_> is export {
     # Only nqp can walk outwards through the enclosing blocks: `callframe` walks through the callers
     my $scope   := nqp::ctxcaller(nqp::ctx);
     my &calling := nqp::getcodeobj(nqp::ctxcode($scope));
     my &fn      := &calling;
+    my &block;
     until &fn ~~ Routine or nqp::isnull($scope := nqp::ctxouter($scope)) {
+        &block //= &fn if &fn.arity;
         &fn := nqp::getcodeobj(nqp::ctxcode($scope)) }
 
-    if    &fn !~~ Routine          { &calling                    }
+    if    &fn !~~ Routine          { &block // &calling          }
     elsif not &fn.multi            { &fn                         }
     elsif &fn.dispatcher.onlystar  { die X::_::Unsupported.new   }
     else                           { &fn.dispatcher              }

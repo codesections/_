@@ -1,0 +1,3 @@
+use _ :Test;
+plan 1;
+doctest $?FILE.IO.parent(2).add('README.md');

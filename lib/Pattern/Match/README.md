@@ -133,26 +133,18 @@ say describe (500, '');          # OUTPUT: «Unexpected status: 500␤»
 
 `&choose` calls the block with the topic's elements as its arguments: a list supplies one positional
 argument per element, a `Pair` or a hash supplies named arguments, and any other single value is one
-positional argument.  So `-> $a, $b` matches `(1, 2)` but `-> @list` does not; to match a list as a
+positional argument.  (A topic that `.List` turns into several elements, such as the `Range` `1..3`, counts as
+a list.)  So `-> $a, $b` matches `(1, 2)` but `-> @list` does not; to match a list as a
 whole, use `-> *@list`.
 
-### Import `Pattern::Match` directly, or pass the topic
+### A side effect of importing `&choose`
 
 Since Raku 6.d, Rakudo is free to optimize away a `$_` that your code sets but never mentions – and in
 `for @ops { choose … }`, only `&choose` uses the `$_`.  `&choose` would then match against the topic
-_outside_ the `for`, without any error.  To prevent that, `use Pattern::Match` turns this optimization (the
-“lowering” of lexical variables) off for the code that the process compiles from then on, just as the
-`RAKUDO_NO_LEX2LOCAL` environment variable does.  That has two costs: some code, such as a tight loop, may
-run more slowly, and `&_` (from `Self::Recursion`) no longer works inside an `if` or another nested block.
+_outside_ the `for`, without any error.  To prevent that, importing `&choose` (with `use Pattern::Match`,
+`use _`, or `use _ <&choose>`) turns this optimization (the “lowering” of lexical variables) off for the
+code that the process compiles from then on, just as the `RAKUDO_NO_LEX2LOCAL` environment variable does.
+Some code may run slightly more slowly as a result.
 
-`use _` doesn't turn the optimization off, and neither does `require Pattern::Match`.  If you get `&choose`
-in one of those ways, pass the topic yourself:
-
-```raku
-use _ <&choose>;
-for 400, 404 {
-    say choose :on($_), -> 400 { 'Bad request' },
-                        -> 404 { 'Not found' }
-}
-# OUTPUT: «Bad request␤Not found␤»
-```
+`require Pattern::Match` doesn't turn the optimization off.  If you get `&choose` that way, pass the topic
+yourself, with `:on($_)`.

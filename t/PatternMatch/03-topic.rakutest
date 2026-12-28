@@ -27,7 +27,6 @@ my $cases = q:to/§eof/;
 
 plan 3;
 for 'Pattern::Match', '_ <&choose>', '_' -> $module {
-    todo "_ doesn't call Pattern::Match::keep-topics, so its users need :on" if $module.starts-with: '_';
     my @lib  = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map({ "-I{.prefix}" });
     my @got  = run($*EXECUTABLE, |@lib, '-e', "use $module; $cases", :out).out.lines;
 

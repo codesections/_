@@ -22,8 +22,8 @@ say (sub (UInt $n) { $n == 0|1  ?? $n !! &_($n-1) + &_($n-2) })(5);  # OUTPUT: �
 ```
 
 Like `&?ROUTINE`, `&_` in a block means the routine around that block, so you can use it inside a
-`for` or a `map`.  (In a block that is not inside any routine, `&_` is that block itself.)  In a
-method, pass the invocant on as the first argument: `&_(self, …)`.
+`for` or a `map`.  (Outside of any routine, `&_` is the closest block that requires an argument, such as
+`-> $n { … }`.)  In a method, pass the invocant on as the first argument: `&_(self, …)`.
 
 <!--doctest hidden => 'use _;' -->
 ```raku

@@ -43,8 +43,9 @@ class X::Import::InvalidPos is X::Import::Positional {
 }
 
 proto EXPORT(|) {*}
-multi EXPORT { %().Map}
+multi EXPORT { Pattern::Match::keep-topics; %().Map}
 multi EXPORT(*@requested-symbols where * > 0, *%n) {
+    Pattern::Match::keep-topics if '&choose' ∈ @requested-symbols;
     my %exports = (|OUR::EXPORT::ALL::.pairs, '&term:<&_>' => &_);
     my (@valid, @invalid);
     for @requested-symbols.map({ $_ eq '&_' ?? '&term:<&_>' !! $_}) -> $sym {

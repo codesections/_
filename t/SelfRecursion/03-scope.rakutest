@@ -41,6 +41,8 @@ subtest 'A block inside a routine gets the routine', {
 subtest 'A block outside any routine gets itself', {
     # (A test file's subtests are blocks, not routines)
     is (-> $n { $n ≤ 1 ?? 1 !! $n × &_($n - 1) })(5), 120, 'Pointy block';
+    # The closure keeps Rakudo from inlining the `if`, whose block is thus between &_ and the pointy block
+    is (-> $n { if $n > 1 { my &c = { $n }; c() × &_($n - 1) } else { 1 } })(5), 120, 'Pointy block with an if';
 }
 
 subtest 'Routines that call each other each get themselves', {
