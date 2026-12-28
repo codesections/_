@@ -2,8 +2,10 @@ unit module Self::Recursion;
 use nqp;
 
 class X::_::Unsupported is Exception is export {
-    method message { "Sorry, multis with no proto (or with an onlystar proto) don't currently\n"
-                     ~"work with \&_.  Either use \&?ROUTINE instead, or add a proto with " ~ '{{*}}' }
+    has Str $.multi is required;
+
+    method message { "Sorry, \&_ doesn't currently work in the multi '$.multi', which has no proto\n"
+                     ~"(or an onlystar one).  Either call it by name instead, or add a proto with " ~ '{{*}}' }
 }
 
 #| The routine that lexically encloses the call (or, outside of any routine, the closest block that requires
@@ -19,8 +21,8 @@ our sub term:<&_> is export {
         $block //= $fn if $fn ~~ Block and $fn.arity;   # (A scope that isn't a block has no code object)
         $fn := nqp::getcodeobj(nqp::ctxcode($scope)) }
 
-    if    $fn !~~ Routine          { $block // $calling          }
-    elsif not $fn.multi            { $fn                         }
-    elsif $fn.dispatcher.onlystar  { die X::_::Unsupported.new   }
-    else                           { $fn.dispatcher              }
+    if    $fn !~~ Routine          { $block // $calling }
+    elsif not $fn.multi            { $fn }
+    elsif $fn.dispatcher.onlystar  { die X::_::Unsupported.new: :multi($fn.name) }
+    else                           { $fn.dispatcher }
 }
