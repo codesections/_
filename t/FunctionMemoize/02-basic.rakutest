@@ -24,7 +24,7 @@ subtest "Different arguments don't collide", {
                 \(:a(1), :b(2)), \(:a(2), :b(1)), \({a => 1, b => 2}), \({a => 2, b => 1}),
                 \(set(1)), \(set("1")), \(bag(1, 1)), \(bag(1)), \(Buf.new(1)), \(Blob.new(1)), \(1..2), \(1..^2),
                 \(any(1, 2)), \(all(1, 2)), \(any(1, "2")), \(any([1], [2])), \(any([1], [3])), \([any(1, 2),]),
-                \(any(any(1, 2), 3));
+                \(any(any(1, 2), 3)), \(any(Mu, 1)), \(any(Mu, 2)), \(any(1, 2) but 5), \(any(1, 2) but 6);
     my &f = counter;
     is-deeply @calls.map({ f |$_ }).List, (1..@calls).List, "Each of {+@calls} calls runs the function";
     is-deeply @calls.map({ f |$_ }).List, (1..@calls).List, "… and is found again" }
@@ -35,6 +35,8 @@ subtest "Equal arguments match", {
     is f([1, {a => [2]}]), f([1, {a => [2]}]), "Equal nested containers match";
     my $five = 5;
     is f($five), f(5),                         "A variable matches its value";
+    my $either = any([1], 2);
+    is f($either), f(any([1], 2)),             "… also when that is a Junction";
     is f(%(('a'..'z') Z=> 1..26)), f(%(('a'..'z').reverse Z=> (1..26).reverse)), "The order of a hash doesn't count" }
 
 subtest "A mutated container is a different argument", {
