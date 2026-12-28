@@ -1,6 +1,6 @@
 use Test;
 use _;
-plan 5;
+plan 6;
 
 subtest ":!chomp keeps all of the text", {
     for '', ' ', "\n", "\n\n  a\n", "a\n\n\nb", "* a\n\n\n* b\n\n", "    a\nb\n    c\n", "\ta\n\tb", "a\n  ",
@@ -29,6 +29,12 @@ subtest ":limit", {
     42.&paragraphs(:limit(1)).&is-deeply: ('42',).Seq, "Accepts anything Cool";
 }
 
+subtest "Invalid arguments", {
+    throws-like { "a".&paragraphs(:limit<x>) }, X::Multi::NoMatch, ":limit isn't a number";
+    throws-like { "a".&paragraphs(:limt(1)) },  X::Multi::NoMatch, "A misspelled option";
+    throws-like { Str.&paragraphs },            X::Multi::NoMatch, "An undefined Str";
+}
+
 subtest "Files", {
     my $path = $*TMPDIR.add("lowbar-paragraphs-$*PID.txt");
     LEAVE $path.unlink;
@@ -47,5 +53,6 @@ subtest "Files", {
     $handle.&paragraphs(:limit(1), :close).&is-deeply: ('café',).Seq, "Reads it again";
     nok $handle.opened, ":close closes a Handle, even if :limit is reached";
 
+    throws-like { $path.&paragraphs(:limt(1)) }, X::Multi::NoMatch, "Rejects a misspelled option before reading";
     dies-ok { "$path.no-such-file".IO.&paragraphs }, "Dies if there is no such file";
 }

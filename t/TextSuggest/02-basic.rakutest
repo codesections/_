@@ -1,6 +1,6 @@
 use _;
 use Test;
-plan 6;
+plan 7;
 
 #| Whether two words are exactly $distance edits apart, in both directions
 sub distance-is(Int $distance, $a, $b, $description) {
@@ -54,4 +54,11 @@ subtest "Candidates", {
     did-you-mean('comit', <push commit>.map(*.self)).&is-deeply:   ('commit',), "a Seq";
     did-you-mean('comit', %(:commit, :push).keys).&is-deeply:      ('commit',), "the keys of a Hash";
     did-you-mean('8081', [8080, 22]).&is-deeply:                   (8080,),     "come back as they were given";
+}
+
+subtest "The word", {
+    did-you-mean(8081, [8080, 22]).&is-deeply:                       (8080,),     "a number";
+    did-you-mean('git comit'.match(/\w+$/), <push commit>).&is-deeply: ('commit',), "a Match";
+    throws-like { did-you-mean(Str, <push commit>) }, Exception, message => /'$word'/,       "an undefined Str";
+    throws-like { did-you-mean('comit', <commit>) },  Exception, message => /'@candidates'/, "one candidate";
 }

@@ -1,27 +1,25 @@
 use Text::Paragraphs:ver<0.0.3+>:auth<zef:codesections>;
 unit module Text::Wrap;
 
-our proto wrap-words(|) is export  {*}
-multi wrap-words( Str $_, Int :length($max-len)=80, Int :$indent=0, Str :$prefix=' 'x $indent,
-                  Bool :$keep-paragraphs=False, Bool :$reflow-all=False, Bool :$keep-newlines=False
-                  --> Str:D) {
-    PRE { only_one_mode_allowed:               $keep-newlines + $keep-paragraphs + $reflow-all ≤ 1 }
-    PRE { cannot_set_both_indent_and_prefix:   $indent == 0 or ' 'x $indent eq $prefix             }
+our sub wrap-words(
+    Str:D $_, Int:D :length($max-len)=80, Int:D :$indent=0, Str:D :$prefix=' 'x $indent,
+    Bool :$reflow-all=False, Bool :$keep-newlines=False, Bool :$keep-paragraphs = !($reflow-all || $keep-newlines)
+    --> Str:D
+) is export {
+    PRE { exactly_one_mode_needed:             $keep-newlines + $keep-paragraphs + $reflow-all == 1 }
+    PRE { cannot_set_both_indent_and_prefix:   $indent == 0 or ' 'x $indent eq $prefix              }
 
     my $text = .subst: /^ [\h* \n]+/;   # leading blank lines; the first paragraph keeps its indentation
     join '', map {.&wrap-paragraph(:$max-len:$prefix)},
         do if $keep-newlines { $text.lines(:!chomp) }
         elsif $reflow-all    { $text.trim-leading.subst: /\n <( \h+/, '', :g }
-        else                 { $text.&paragraphs(:!chomp) }   # the same as :keep-paragraphs
+        else                 { $text.&paragraphs(:!chomp) }
 }
 
 #| Greedily fills lines with the words of a Str that begins with (at most) one line's indentation
 sub wrap-paragraph(Str $_, :$max-len, :$prefix) {
-    # (A single regex for all three parts would be very slow for a long run of whitespace)
-    my $indent  = ~.match: /^ \h*/;
-    my $body    = .substr($indent.chars).trim-trailing;
-    my $postfix = .substr: $indent.chars + $body.chars;
-    return $_ unless $body;
+    my $body = .trim or return $_;
+    my ($indent, $postfix) = .split: $body, 2;   # the whitespace around it
 
     # After the first line, use the indentation that the second line had (if there was one)
     my $next-indent = $prefix ~ ($body ~~ / \n <( \h* / // $indent);
@@ -29,12 +27,12 @@ sub wrap-paragraph(Str $_, :$max-len, :$prefix) {
     my $line-len    = display-length @lines.tail;
 
     for $body.match(/$<ws>=[\s*] $<word>=[\S+]/, :g) -> (:ws($space), :$word) {
-        my $ws        = $space eq ' ' || $space ~~ /\n/ ?? ' ' !! ~$space;
+        my $ws        = $space eq ' ' || $space ~~ /\n/ ?? ' ' !! ~$space;   # (`eq` is only for speed)
         my $added-len = display-length $ws~$word;
-        if $ws eq '' || $line-len + $added-len ≤ $max-len { @lines.tail ~= $ws~$word;
-                                                       $line-len   += $added-len }
-        else                                         { @lines.push: $next-indent~$word;
-                                                       $line-len = display-length @lines.tail }}
+        if $ws eq '' || $line-len + $added-len ≤ $max-len { @lines.tail ~= $ws~$word;   # '' is before the first word
+                                                            $line-len   += $added-len }
+        else                                              { @lines.push: $next-indent~$word;
+                                                            $line-len = display-length @lines.tail }}
     @lines.join("\n") ~ $postfix
 }
 
