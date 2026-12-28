@@ -26,8 +26,8 @@ exception is thrown unchanged, with a backtrace that leads to the original error
 | `:max-delay` | `∞`         | the longest wait, in seconds                                       |
 | `:on`        | `Exception` | which exceptions to retry; any other is thrown at once             |
 
-`:attempts` must be a whole number (or `∞`) that's at least 1, and the others can't be negative.
-For a constant wait, use `:backoff(1)`.
+`:attempts` must be a whole number (or `∞`) that's at least 1.  The others can't be negative, and
+`:backoff` can't be `∞`.  For a constant wait, use `:backoff(1)`.
 
 The exception is smartmatched against `:on`, so that can be a type, a junction of types, a regex
 (which is matched against the exception's message) or a block:
