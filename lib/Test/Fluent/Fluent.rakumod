@@ -12,6 +12,7 @@ class TestBlock {
     has      &.block is required;
     has Bool $.negated = False;
 
+    method sink { die "{self!desc: {'…'}}: a chain without a test at its end checks nothing" }
     method not(*% ()) { self.clone: :negated(!$!negated) }
 
     method true(*% ()) is test-assertion {
@@ -28,15 +29,16 @@ class TestBlock {
     method deeply(Mu \exp, *% ()) is test-assertion { self.eqv(exp) }
 
     method cmp($op, Mu \exp, *% ()) is test-assertion {
-        my &op = $op ~~ Callable ?? $op !! "\&[$op]".EVAL;
+        my &op = $op ~~ Callable ?? $op !! (try "\&[$op]".EVAL)
+            // die ".cmp takes a function or the name of a built-in operator, not $op.raku()";
         self!compare: &!block(), &op, exp, {"cmp({$op ~~ Str ?? $op.raku !! &op.name || '{ … }'}, {exp.raku})"} }
     method eqv(Mu \exp, *% ()) is test-assertion {
         self!compare: cached(&!block()), &[eqv], cached(exp), {"eqv({exp.raku})"} }
-    # An object as the type or role is refused, since it would be checked against its own type instead
-    method isa(Mu \type where { !.defined || $_ ~~ Str }, *% ()) is test-assertion {
+    my subset TypeOrName of Mu where { !.defined || $_ ~~ Str };   # (an object would be checked against its type)
+    method isa(TypeOrName \type, *% ()) is test-assertion {
         my sub isa(Mu \a, Mu \b) { b ~~ Str:D ?? a.isa(b) !! Metamodel::Primitives.is_type(a, b) }
         self!compare: &!block(), &isa, type, {"isa({type.raku})"} }
-    method does(Mu \role where !*.defined, *% ()) is test-assertion {
+    method does(Mu:U \role, *% ()) is test-assertion {
         self!compare: &!block(), sub does(Mu \a, Mu \b) { a.does(b) }, role, {"does({role.raku})"} }
     method can(Str \name, *% ()) is test-assertion {
         self!compare: &!block(), sub can(Mu \a, \b) { a.^can(b) }, name, {"can({name.raku})"} }
@@ -58,7 +60,7 @@ class TestBlock {
 }
 
 multi cached(Seq:D \seq) { seq.cache }   # so that a Seq is eqv to a List, as in Test's is-deeply
-multi cached(Mu    \obj) { obj }
+multi cached(Mu    \obj) { obj }         # (multis leave a Junction alone; ~~ would look inside it)
 
 use MONKEY-TYPING;
 augment class Block {

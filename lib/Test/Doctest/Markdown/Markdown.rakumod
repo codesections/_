@@ -2,38 +2,43 @@ unit module Test::Doctest::Markdown;
 use Test;
 
 my grammar Markdown {
-    token TOP     { [<example> || <.other> || <stray=.comment> || \N* \n]* }
-    regex example { [<comment> [\h* \n]*]? <open> \h* [:i raku] » \N* \n
-                    $<code>=[.*?] {} [^^ <.mark($<open>)> \h* \n || $] }                # the last can lack its end
-    token other   { <open> \N* \n {} [<!mark($<open>)> \N* \n]* <.mark($<open>)> \h* \n }
+    token TOP     { [<example> || <.other> || <stray> || \N* \n]* }
+    token example { [<comment> [\h* \n]*]? <open> \h* [:i raku] » \N* \n {}
+                    $<code>=[[<!close($<open>)> \N* \n]*] [<.close($<open>)> || $] }    # the last can lack its end
+    # Stops at any mark: if that has an info string (```raku), <open> was no fence, or was never closed
+    token other   { <open> \N* \n {} [<!mark($<open>)> \N* \n]* <.close($<open>)> }
+    token stray   { <.margin> ‘<!--’ \h* ‘doctest’ » \N* \n }                           # not part of an example
     token comment { <.margin> ‘<!--’ \h* ‘doctest’ » $<config>=[[<!before ‘-->’ \h* \n> .]*] ‘-->’ \h* \n }
     token open    { <margin> $<fence>=[‘`’ ** 3..* <!before \N* ‘`’> || ‘~’ ** 3..*] }
     token margin  { [\h || ‘>’ || <[-+*]> \h || \d+ <[.)]> \h]* }                       # of lists and quotations
+    token close($open) { <.mark($open)> \h* \n }
     token mark($open) { $<in>=[<[\h>]>*] $<fence>=[‘`’+ || ‘~’+]
                         <?{ $<fence>.starts-with($open<fence>) && $<in>.chars ≤ $open<margin>.chars + 3 }> }
 }
 
 #| Test every block of Raku in a Markdown file, each as a program of its own
 our proto doctest(|)  {*}
-multi doctest(IO::Path $file) { doctest($file.slurp, :file-name($file.basename)) }
+multi doctest(IO::Path $file) is test-assertion { doctest($file.slurp, :file-name($file.relative)) }
 
-multi doctest(Str $markdown, :$file-name = ‘<anon>’) {
+multi doctest(Str $markdown, :$file-name = ‘<anon>’) is test-assertion {
     my $parsed = Markdown.parse(“$markdown\n”);
+    flunk “$file-name has a block of Raku to test”
+        or diag ‘(A Str is taken as Markdown; to test a file, pass an IO::Path)’ if !$parsed<example>;
     for $parsed<example>.kv -> $i, (:$code, :$open, :$comment = %(), *%) {
-        my $line     = 1 + $code.prematch.comb(/\n/);
+        my $block    = “code block {$i + 1} from $file-name, line {1 + $code.prematch.comb(/\n/)}”;
+        CATCH { default { die “Can't test $block: {.message}” } }   # such as a misspelt option
         my $dedented = $code.subst(/^^ <[\h>]> ** {0..$open<margin>.chars}/, ‘’, :g);
         my @expected = $code.comb(/‘# OUTPUT: «’ <( <-[»]>* )> ‘»’/)».trans(‘␤’ => “\n”);
-        my $readable = @expected == $code.comb(/‘#’ \h* ‘OUTPUT:’/);
+        my $readable = @expected == $code.comb(/:i ‘#’ \h* ‘output’ \h* <[:«]>/);   # also if not quite right
         my (:$status, :$printed, :$finished) := ran($dedented, |Map.new(($comment<config> // ‘’).Str.EVAL // ()));
 
         ok $status == 0 && $finished && $readable && in-order($printed, @expected),
-           “{@expected ?? ‘Output matches’ !! ‘No exceptions thrown in’} code block {$i + 1} ”
-           ~ “from $file-name, line $line”
+           “{@expected ?? ‘Output matches’ !! ‘No exceptions thrown in’} $block”
         or diag join “\n”, (“expected: @expected.join(‘ … ’)” if @expected),
                           (‘an OUTPUT comment is not of the form # OUTPUT: «…»’ if !$readable),
                           “printed:  $printed”, “status:   {$status}{‘, before the end of the block’ if !$finished}”
     }
-    flunk “The doctest comment in $file-name, line {1 + .prematch.comb(/\n/)}, has a block of Raku after it”
+    flunk “The doctest comment in $file-name, line {1 + .prematch.comb(/\n/)}, ends in --> before a block of Raku”
         for $parsed<stray>.list;
 }
 
@@ -41,17 +46,19 @@ multi doctest(Str $markdown, :$file-name = ‘<anon>’) {
 #| with none before or after an empty text
 sub in-order(Str $printed, @expected) {
     my sub whole-lines($_) { .lines.map({ “$_\n” }).join }
-    my @parts   = @expected.map({ $_ && “^^ {whole-lines($_).raku}” });
-    my $pattern = (‘^’, |@parts, ‘$’).rotor(2 => -1).map(-> ($a, $b) { ‘.*’ x ?($a && $b), $b }).flat.join(‘ ’);
+    my @parts   = ‘^’, |@expected.map({ $_ && “^^ {whole-lines($_).raku}” }), ‘$’;
+    my @gaps    = @parts.rotor(2 => -1).map({ .all ?? ‘.*’ !! ‘’ });   # none next to an empty text
+    my $pattern = roundrobin(@parts, @gaps).flat.join(‘ ’);
     whole-lines($printed) ~~ /^ <$pattern>/
 }
 
 #| What the code prints, its exit status, and whether it ran to its end.  It is run as a program of its
 #| own, which finds the modules that this one finds.  A MAIN in it is not called, so an example can show one.
 sub ran(Str $code, Str :$hidden = ‘’) {
-    # EVAL cannot raise the language version
-    my $version = ($code, $hidden).map(*.match(/^ [\s | ‘#’ \N* \n]* <( ‘use v6’ <-[;\n]>* ‘;’ )>/)).first(?*) // ‘’;
-    my $program = (|(“$hidden.chomp()\n” if $hidden), $code)».subst($version, ‘’).join;
+    my @parts   = ($hidden.chomp, $code).grep(?*);
+    # EVAL cannot raise the language version, so it goes outside
+    my $version = @parts.reverse.map(*.match(/^ [\s | ‘#’ \N* \n]* <( ‘use v6’ <-[;\n]>* ‘;’ )>/)).first(?*) // ‘’;
+    my $program = @parts».subst($version, ‘’).join(“\n”);
     my @lib     = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map({ “-I{.prefix}” });
     my $end     = “[end of block {(^10¹⁵).pick}]”;
     my $proc    = run $*EXECUTABLE, |@lib, ‘-e’, $version ~ “\@*ARGS[0].EVAL; print '$end'”, $program,
