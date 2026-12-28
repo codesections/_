@@ -3,6 +3,14 @@
 Provides a `paragraphs` function analogous to Raku’s `lines`.  This function splits a `Str` or the
 contents of a file into paragraphs.
 
+```raku
+use _ <&paragraphs>;
+
+my $text = "One paragraph\nof two lines.\n\nAnother one.\n";
+.raku.say for paragraphs($text);
+# OUTPUT: «"One paragraph\nof two lines."␤"Another one."»
+```
+
 It can detect two types of paragraphs.  The first type is a sequence of lines separated by blank
 lines.  For example, this text is formatted as three paragraphs of this type:
 
@@ -38,20 +46,58 @@ everyone to write poetry in Perl. Such stylistic limits should be
 self-imposed, or at most policed by consensus among your buddies.
 ```
 
-`&paragraphs` can distinguish between text that is has initial
-indentation indicating a paragraph from bulleted/numbered lists
-(where indentation does not indicate a paragraph break).  Thus, the
-following is one paragraph:
+`&paragraphs` can distinguish between initial indentation that indicates a paragraph and the
+indentation of a bulleted/numbered list.  Each item of a list is a paragraph of its own (whether or
+not the list is indented), which includes any following lines that are indented no further than the
+item's text.  An item starts with `-`, `+`, `*`, or a number of one or two digits and a `.`
 
-```text
-Here are some available books, in alphabetical order:
-  * Learning Raku, by brian d foy
-  * Learning to program with Raku: First Steps, by JJ Merelo
-  * Metagenomics, by Ken Youens-Clark
-  * Parsing with Perl 6 Regexes and Grammars, by Moritz Lenz
-  * Perl 6 at a Glance, by Andrew Shitov
-  * Raku Fundamentals, by Moritz Lenz
-  * Perl 6 Deep Dive, by Andrew Shitov
-  * Think Perl 6: How to Think Like a Computer Scientist, by Laurent Rosenfeld.
-A list of books published or in progress is maintained in raku.org
+<!-- doctest hidden => 'use _;' -->
+```raku
+my $books = q:to/END/;
+    Some books:
+      * Learning Raku,
+        by brian d foy
+      * Raku Fundamentals, by Moritz Lenz
+    There are more.
+    END
+
+.raku.say for paragraphs($books);
+# OUTPUT: «"Some books:"␤"  * Learning Raku,\n    by brian d foy"␤»
+# OUTPUT: «"  * Raku Fundamentals, by Moritz Lenz"␤"There are more."»
+```
+
+## Input
+
+`&paragraphs` accepts a `Str` (or anything else that is `Cool`), an `IO::Path`, or an open
+`IO::Handle`.  With a path you can pass the file's encoding as `:enc` (default: `utf8`); with a handle
+you can pass `:close` to close it afterwards.  Files are read all at once, and (as with `slurp`)
+their `\r\n` line endings become `\n`.
+
+<!-- doctest hidden => 'my $file = $*TMPDIR.add("lowbar-readme-$*PID.txt"); $file.spurt("One\n\nTwo\n"); END $file.unlink; use _;' -->
+```raku
+say paragraphs($file);                     # OUTPUT: «(One Two)»
+say paragraphs($file, :enc<latin-1>);      # OUTPUT: «(One Two)»
+say paragraphs($file.open, :close);        # OUTPUT: «(One Two)»
+```
+
+## Options
+
+`:limit` is the maximum number of paragraphs to return.
+
+<!-- doctest hidden => 'use _;' -->
+```raku
+say paragraphs("One\n\nTwo\n\nThree", :limit(2));   # OUTPUT: «(One Two)»
+```
+
+By default, the whitespace that separates paragraphs is removed: blank lines, trailing whitespace, and
+the indentation of a paragraph's first line (except in a list, where it shows how deep the item is).
+With `:!chomp`, everything is kept, so joining the paragraphs gives back the original text.
+
+<!-- doctest hidden => 'use _;' -->
+```raku
+my $text = "  One\n  Two\n\nThree\n";
+
+say paragraphs($text).raku;                   # OUTPUT: «("One", "Two", "Three").Seq»
+say paragraphs($text, :!chomp).raku;          # OUTPUT: «("  One\n", "  Two\n\n", "Three\n").Seq»
+say paragraphs($text, :!chomp).join eq $text; # OUTPUT: «True»
 ```
