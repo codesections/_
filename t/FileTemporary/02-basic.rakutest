@@ -1,6 +1,6 @@
 use _;
 use Test;
-plan 15;
+plan 16;
 
 class X::Flaky is Exception { method message { ‘flaky’ } }
 my $root     = $?FILE.IO.parent(3);
@@ -170,6 +170,20 @@ subtest “Something else is where the directory was”, {
     is-intact $precious, “What the link led to is still there”;
     skip $no-links, 8 unless $can-link }
 
+subtest “A new directory that the block makes where it has removed its own”, {
+    # Some file systems (ext4) give it the old one's inode number at once, and then nothing tells the two apart
+    my ($dir, $same-inode);
+    my $*ERR  = Noted.new;
+    my $value = try with-tempdir { $dir = $_; my $inode = .inode; .rmdir; .mkdir; $same-inode = .inode == $inode;
+                                   .add(‘sub’).mkdir; .add(‘sub/file’).spurt(‘kept’); ‘the value’ }, :in($world);
+    if $same-inode {
+        ok $value === ‘the value’ && !$!.defined, “With the old inode number: &with-tempdir returns the block's value”;
+        nok $dir.e,                               “… and removes the new directory whole” }
+    else {
+        like $!.?message, /‘no longer the directory’/, “With another inode number: &with-tempdir throws”;
+        ok $dir.add(‘sub/file’).e && $dir.add(‘sub/file’).slurp eq ‘kept’, “… and leaves the new directory whole” }
+    is $*ERR.lines.elems, 0, “… and prints nothing” }
+
 subtest “Trouble with the removal doesn't hide how the block ended”, {
     my %got = replaced -> $dir, $ { $dir.mkdir }, { die X::Flaky.new };
     isa-ok %got<error>, X::Flaky,                  “The block's exception is thrown, not that of the removal”;
@@ -225,18 +239,33 @@ subtest “Several at once”, {
     is @dirs.grep(*.e).elems, 0,   “… and each one is removed” }
 
 subtest “A signal”, {
-    #| The directory of a program that is sent SIGINT while its block runs
-    sub interrupted(Str $before) {
-        my $program = Proc::Async.new: $*EXECUTABLE, “-I$root”, ‘-e’,
-                                       $before ~ ‘use _; with-tempdir { .put; $*OUT.flush; sleep 60 }’;
-        my $dir;
-        react { whenever $program.stdout.lines { $dir = .IO; $program.kill(SIGINT) }
-                whenever $program.start        { done }
+    #| What becomes of a program that is sent SIGINT once it has printed the path of its temporary directory
+    sub interrupted(Str $code) {
+        my $program = Proc::Async.new: $*EXECUTABLE, “-I$root”, ‘-e’, ‘use _; my $in = @*ARGS[0]; ’ ~ $code, ~$world;
+        my ($dir, $exitcode, @noted);
+        react { whenever $program.stdout.lines { $dir //= .IO; $program.kill(SIGINT) }
+                whenever $program.stderr.lines { @noted.push($_) }
+                whenever $program.start        { $exitcode = .exitcode; done }
                 whenever Promise.in(120)       { $program.kill(SIGKILL) }}
-        $dir }
+        %(:$dir, :$exitcode, :@noted) }
+    my $exits  = ‘signal(SIGINT).tap({ exit 130 }); ’;
+    my $sleeps = ‘with-tempdir { .put; $*OUT.flush; sleep 60 }, :$in’;
+    my $writes = ‘with-tempdir -> $dir { $dir.add("a$_").spurt("x") for ^200; put $dir; $*OUT.flush;
+                                         for 0..* { last if $stop; $dir.add("b$_").spurt("x") } }, :$in; ’;
 
-    if $*DISTRO.is-win { skip ‘Windows ends the program without a signal that it could handle’, 2 }
+    if $*DISTRO.is-win { skip ‘Windows ends the program without a signal that it could handle’, 7 }
     else {
-        given interrupted(‘’) { ok .d, “It ends the program, and the directory stays”;
-                                .rmdir }
-        nok interrupted(‘signal(SIGINT).tap({ exit 130 }); ’).e, “… unless the program makes the signal an `exit`” }}
+        ok interrupted($sleeps)<dir>.d, “It ends the program, and the directory stays”;
+        my %got = interrupted $exits ~ $sleeps;
+        nok %got<dir>.e,                “… unless the program makes the signal an `exit`, while the block is idle”;
+        is %got<exitcode>, 130,         “… and then it ends with that exit code”;
+
+        %got = interrupted $exits ~ ‘my $stop = False; ’ ~ $writes;
+        my @left = %got<noted>.grep(*.contains(“with-tempdir left %got<dir> behind”));
+        ok %got<dir>.e ?? @left == 1 !! @left == 0,
+           “Such an `exit` while the block makes files removes the directory, or leaves it and says so on STDERR”;
+
+        %got = interrupted ‘my $stop = False; signal(SIGINT).tap({ $stop = True }); ’ ~ $writes ~ ‘exit 130 if $stop’;
+        nok %got<dir>.e,                “A signal that only makes the block stop: the directory is removed”;
+        is %got<exitcode>, 130,         “… and the program ends with its own exit code”;
+        is %got<noted>.elems, 0,        “… having printed nothing to STDERR” }}

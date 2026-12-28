@@ -3,6 +3,7 @@ unit module File::Temporary;
 # `our`, since the sub that `_` exports and this END don't see the same `my` variables on Rakudos before 2026
 our %inodes;            # of the directories whose blocks are running, by path: after `exit`, END removes these
 our $lock = Lock.new;   # for %inodes, since the blocks may run in several threads
+# (A block in another thread is still running then: if it adds a file meanwhile, its directory can't be removed)
 END { discard($_, :note) for $lock.protect({ %inodes.keys.eager }) }
 
 #| Calls &block with a new, empty directory that belongs to this user alone, and returns what the block returns.
@@ -28,8 +29,9 @@ our sub with-tempdir(&block, Str:D :$prefix where /^ <[\w.-]>* $/ = ‘tmp-’, 
     value
 }
 
-#| Removes a directory that with-tempdir made, unless something else is at its path by now.  This happens once
-#| for each directory.  What goes wrong is thrown, or with :note is only printed to STDERR
+#| Removes a directory that with-tempdir made, if its path still leads to a directory with its inode number.  (One
+#| that the block made there after removing the first can have that number, and goes too: ext4 reuses it at once.)
+#| This happens once for each directory.  What goes wrong is thrown, or with :note is only printed to STDERR
 sub discard(IO() $dir, :$note) {
     CATCH { default { $note ?? note(“with-tempdir left $dir behind: {.message}”) !! .rethrow } }
     with $lock.protect({ %inodes{~$dir}:delete }) -> $inode {
