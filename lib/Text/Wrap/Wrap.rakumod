@@ -1,44 +1,38 @@
-use Text::Paragraphs;
+use Text::Paragraphs:ver<0.0.3+>:auth<zef:codesections>;
 unit module Text::Wrap;
-
-role WrapMode {};  class KeepParagraphs does WrapMode {};
-                   class KeepNewlines   does WrapMode {};
-                   class ReflowAll      does WrapMode {};
-
-sub wrap-paragraph(Str $_, :$max-len, :$prefix) {
-    m• ^ $<prefix>=[ \s* ]    $<body>=[ .*? ]    $<postfix>=[ \s* ] $ •;
-
-    my (&len, $paragraph-prefix) = (&display-length, $prefix || ~$<prefix>);
-    my $line-len = len $prefix;
-
-    sub wrap-words-to-lines(@lines, $text ($word, $ws='')) {
-        my $prefix = ~($paragraph-prefix ~~ /\n*<(\V*)>/);
-
-        my @next-lines = gather if $line-len+len($word) ≤ $max-len {
-                                       $line-len += len $word~$ws;
-                                       take "@lines.tail()$word$ws" }
-                                else { $line-len = len $prefix~$word~$ws;
-                                       take @lines.tail.trim-trailing;
-                                       take "$prefix$word$ws" }
-        [ |@lines.head(*-1), |@next-lines ] }
-
-    my @words =  $<body>.trans("\n" => ' ', :s).comb(/\S+|\s+/).batch(2);
-    $paragraph-prefix ~([''], |@words).reduce(&wrap-words-to-lines).join("\n") ~ $<postfix>
-}
 
 our proto wrap-words(|) is export  {*}
 multi wrap-words( Str $_, Int :length($max-len)=80, Int :$indent=0, Str :$prefix=' 'x $indent,
-                  |modes (Bool :$keep-paragraphs=False, Bool :$reflow-all=False, Bool :$keep-newlines=False)
+                  Bool :$keep-paragraphs=False, Bool :$reflow-all=False, Bool :$keep-newlines=False
                   --> Str:D) {
     PRE { only_one_mode_allowed:               $keep-newlines + $keep-paragraphs + $reflow-all ≤ 1 }
     PRE { cannot_set_both_indent_and_prefix:   $indent == 0 or ' 'x $indent eq $prefix             }
-    my WrapMode $mode = do with modes.hash.head.key // <KeepParagraphs> { ::(.split('-')».tc.join) }
 
-    (do  if $mode === KeepNewlines   { .trim-leading.lines(:!chomp) }
-      elsif $mode === ReflowAll      { .trans("\n" => "\n", :s).lines(:!chomp)».trim-leading.join}
-      elsif $mode === KeepParagraphs { .trim-leading.&paragraphs: :!chomp})
-    ==> map({.&wrap-paragraph(:$max-len:$prefix)})
-    ==> join('')
+    my $text = .subst: /^ [\h* \n]+/;   # leading blank lines; the first paragraph keeps its indentation
+    join '', map {.&wrap-paragraph(:$max-len:$prefix)},
+        do if $keep-newlines { $text.lines(:!chomp) }
+        elsif $reflow-all    { $text.trim-leading.subst: /\n <( \h+/, '', :g }
+        else                 { $text.&paragraphs(:!chomp) }   # the same as :keep-paragraphs
+}
+
+#| Greedily fills lines with the words of a Str that begins with (at most) one line's indentation
+sub wrap-paragraph(Str $_, :$max-len, :$prefix) {
+    m• ^ $<indent>=[ \h* ]    $<body>=[ .*? ]    $<postfix>=[ \s* ] $ •;
+    my ($indent, $body, $postfix) = $<indent body postfix>».Str;
+    return $_ unless $body;
+
+    # After the first line, use the indentation that the second line had (if there was one)
+    my $next-indent = $prefix ~ ($body ~~ / \n <( \h* / // $indent);
+    my @lines       = $prefix ~ $indent;
+    my $line-len    = display-length @lines.tail;
+
+    for $body.subst(/\s* \n \s*/, ' ', :g).match(/$<ws>=[\s*] $<word>=[\S+]/, :g) -> (:$ws, :$word) {
+        my $added-len = display-length ~$ws~$word;
+        if $ws eq '' || $line-len + $added-len ≤ $max-len { @lines.tail ~= $ws~$word;
+                                                       $line-len   += $added-len }
+        else                                         { @lines.push: $next-indent~$word;
+                                                       $line-len = display-length @lines.tail }}
+    @lines.join("\n") ~ $postfix
 }
 
 #| Estimates a Str's display width.  This is in theory impossible (it depends on the font) but in practice

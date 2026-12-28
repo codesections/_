@@ -104,7 +104,7 @@ subtest "Basic ¶, seperated by indentation", {
     $in.&paragraphs.&is-deeply:
          $in.split("    ", :skip-empty)».trim-trailing, "Splits basic indented ¶";
     $in.&paragraphs(:!chomp).&is-deeply:
-         $in.split("    ", :skip-empty),                "Keeps ␤ with :!chomp in basic indented ¶";
+         $in.comb(/'    ' .*? <before '    ' | $>/),                "Keeps ␤ and indentation with :!chomp in basic indented ¶";
 
     indir $*TMPDIR, {
         my $path = tmp-file;
@@ -116,8 +116,8 @@ subtest "Basic ¶, seperated by indentation", {
         $path.IO.open.&paragraphs.&is-deeply:
             $in.split("    ", :skip-empty)».trim-trailing, "Splits basic indented ¶ with a Handle";
         $path.IO.&paragraphs(:!chomp).&is-deeply:
-            $in.split("    ", :skip-empty),                "Keeps ␤ with :!chomp in basic indented ¶ with a Path";
+            $in.comb(/'    ' .*? <before '    ' | $>/),                "Keeps ␤ and indentation with :!chomp in basic indented ¶ with a Path";
         $path.IO.open.&paragraphs(:!chomp).&is-deeply:
-            $in.split("    ", :skip-empty),                "Keeps ␤ with :!chomp in basic indented ¶ with a Handle";
+            $in.comb(/'    ' .*? <before '    ' | $>/),                "Keeps ␤ and indentation with :!chomp in basic indented ¶ with a Handle";
         unlink $path; }
 }

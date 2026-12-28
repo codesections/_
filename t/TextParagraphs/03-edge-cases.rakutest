@@ -1,0 +1,51 @@
+use Test;
+use _;
+plan 5;
+
+subtest ":!chomp keeps all of the text", {
+    for '', ' ', "\n", "\n\n  a\n", "a\n\n\nb", "* a\n\n\n* b\n\n", "    a\nb\n    c\n", "\ta\n\tb", "a\n  ",
+        "a\r\nb\r\n\r\nc\r\n", "a\rb\r\rc", "a\x[0B]b\x[85]c\x[2028]d", "*\n\n-", "1.\n 2. a\n   b\n     c" {
+        .&paragraphs(:!chomp).join.&is: $_, .raku }
+}
+
+subtest "Blank lines", {
+    ''.&paragraphs.&is-deeply:                 ().Seq,           "An empty string has no paragraphs";
+    " \n\n".&paragraphs.&is-deeply:            ().Seq,           "Blank lines aren't a paragraph";
+    "\n\na\n\n\nb".&paragraphs.&is-deeply:     <a b>.Seq,        "Extra blank lines don't add paragraphs";
+    "\n\na\n\nb".&paragraphs(:1limit).&is-deeply: ('a',).Seq,    "Leading blank lines don't count towards :limit";
+    "* a\n\n* b".&paragraphs.&is-deeply:       ('* a', '* b').Seq, "Nor do those between bullets";
+}
+
+subtest "Bullets and numbers", {
+    "in\n2019 or\n3.14 or".&paragraphs.elems.&is: 1,             "A line can start with a number";
+    "1. a\n2. b\n10. c".&paragraphs.elems.&is:    3,             "Numbered items are paragraphs";
+    "  * a\n    b\nc".&paragraphs.&is-deeply: ("  * a\n    b", 'c').Seq,
+                                                                 "An item ends at a line indented less than it";
+}
+
+subtest ":limit", {
+    "a\n\nb".&paragraphs(:limit(0)).elems.&is: 0, ":limit(0) returns nothing";
+    "a\n\nb".&paragraphs(:limit(9)).elems.&is: 2, ":limit can be more than there are";
+    42.&paragraphs(:limit(1)).&is-deeply: ('42',).Seq, "Accepts anything Cool";
+}
+
+subtest "Files", {
+    my $path = $*TMPDIR.add("lowbar-paragraphs-$*PID.txt");
+    LEAVE $path.unlink;
+
+    $path.spurt: '';
+    $path.&paragraphs.elems.&is: 0, "An empty file has no paragraphs";
+
+    $path.spurt: "\n\n  café\n\n\n\n* b\n\nc", :enc<latin-1>;
+    $path.&paragraphs(:enc<latin-1>).&is-deeply: ('café', '* b', 'c').Seq, "Uses :enc";
+    $path.&paragraphs(:enc<latin-1>, :!chomp).join.&is: $path.slurp(:enc<latin-1>), ":!chomp keeps all of the text";
+
+    my $handle = $path.open: :enc<latin-1>;
+    $handle.&paragraphs(:limit(1)).&is-deeply: ('café',).Seq, "Uses the encoding of a Handle";
+    ok $handle.opened, "Leaves a Handle open";
+    $handle.seek(0);
+    $handle.&paragraphs(:limit(1), :close).&is-deeply: ('café',).Seq, "Reads it again";
+    nok $handle.opened, ":close closes a Handle, even if :limit is reached";
+
+    dies-ok { "$path.no-such-file".IO.&paragraphs }, "Dies if there is no such file";
+}
