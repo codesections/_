@@ -3,7 +3,7 @@ use Pattern::Match;
 
 plan 8;
 subtest "Topics of different types", {
-    plan 16;
+    plan 21;
     is (choose :on((a => 1)),      -> :$a          { "a=$a" }),      'a=1',     'Pair';
     is (choose :on({:1a, :2b}),    -> :$a, :$b     { "$a $b" }),     '1 2',     'Hash';
     is (choose :on((:1a, :2b)),    -> :$a, :$b     { "$a $b" }),     '1 2',     'list of Pairs';
@@ -15,10 +15,19 @@ subtest "Topics of different types", {
     is (choose :on(()),            -> $a { 'one' }, -> { 'none' }),  'none',    'empty List';
     is (choose :on(Int),           -> Int:D $ { 'D' }, -> Int:U $ { 'U' }), 'U', 'type object';
     is (choose :on(Hash),          -> Hash:U $ { 'U' }, -> | { 'default' }), 'U', 'type object Hash';
+    is (choose :on(Seq),           -> Seq:U $ { 'U' }, -> | { 'default' }), 'U', 'type object Seq';
     is (choose :on(5),             -> $ ($a, $b) { 'two' }, -> | { 'default' }), 'default', 'value that a sub-signature cannot unpack';
     is (choose :on(0),             -> 0 { 'zero' }, -> | { 'default' }), 'zero', 'false value';
     is (choose :on('b'),           -> 'a' { 1 }, -> 'b' { 2 }),      2,         'Str literal';
     is (choose :on(Date.new: '2021-12-25'), -> $ (12 :$month, 25 :$day, |) { 'Christmas' }), 'Christmas', 'object';
+    my class Cached { has %.cache; has $.name }
+    is (choose :on(Cached.new: :name<x>), -> Cached $ (:$name, |) { $name }, -> | { 'default' }), 'x',
+                                                                                'object with a .cache of its own';
+    is (choose :on([[1, 2], [3, 4]]), -> *@a { @a.elems }),          4,         'nested Array, flattened by a slurpy';
+    my @array = 1, 2;
+    is-deeply (choose :on(@array), -> |c { @array[0] = 9; c }),      \(1, 2),   'Array, by its values at the time';
+    my @shaped[2;2] = (1, 2), (3, 4);
+    is (choose :on(@shaped),       -> *@a { "@a[]" }),               '1 2 3 4', 'Array with two dimensions';
     given 1 { is (choose :on(2),   -> 1 { 'topic' }, -> 2 { 'on' }), 'on',      ':on overrides the topic' }}
 
 subtest "Results of branches", {

@@ -62,8 +62,8 @@ our sub choose(Mu :$on is raw = CALLER::CALLER::LEXICAL::<$_>, *@fns) is export 
     return $on.THREAD({ choose :on($_), |@fns }) if $on ~~ Junction;
     with @fns.map({ ($_, .&by-argument) }).combinations(2).first({ .so && shadows |$_ }) -> ((&prior, %), (&later, %)) {
         die X::PatternMatch::Unreachable.new: :shadowed(&later.signature) :prior(&prior.signature) }
-    # Neither a Mu nor an endless list can be taken apart, so each is one argument
-    my $args = $on ~~ Capture ?? $on !! $on !~~ Any || $on.is-lazy ?? \($on) !! $on.cache.Capture;
+    # Neither a Mu, a type object nor an endless list can be taken apart, so each is one argument
+    my $args = $on ~~ Capture ?? $on !! $on !~~ Any || !$on.DEFINITE || $on.is-lazy ?? \($on) !! $on.List.Capture;
     # Call &fn outside of any loop so that a `next` or `last` in it controls the caller's loop
     with @fns.first({ try .cando($args) }) -> &fn { fn |$args }
     else { die X::PatternMatch::NoMatch.new: :capture($args) :branches(@fns) }
