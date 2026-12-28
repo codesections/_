@@ -1,5 +1,0 @@
-use Test;
-use _ :Test;
-plan 5;
-
-doctest $?FILE.IO.parent(3).add('lib/Text/Paragraphs/README.md');

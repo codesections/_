@@ -1,0 +1,14 @@
+use _ :Test;
+
+# The examples in README.md and in the README of each sub-package
+my $root    = $?FILE.IO.parent(2);
+my @modules = Rakudo::Internals::JSON.from-json($root.add('META6.json').slurp)<provides>.values.sort;
+plan +@modules;
+
+for @modules.map({ $_ eq 'lib/_.rakumod' ?? 'README.md' !! ~.IO.sibling('README.md') }) -> $path {
+    subtest $path, {
+        my $readme = $root.add($path).slurp;
+        # The example of Test::Doctest::Markdown is itself Markdown, in a fence that has to come off first
+        $readme = ~$_ with $readme.match(/'````markdown' \n <( .*? )> '````'/);
+        plan $readme.comb(/^^ '```raku'/).elems || 1;   # so that no example is missed, and there is at least one
+        doctest $readme, :file-name($path) }}

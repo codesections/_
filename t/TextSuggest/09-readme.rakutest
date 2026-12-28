@@ -1,4 +1,0 @@
-use _ :Test;
-
-plan 3;
-doctest $?FILE.IO.parent(3).add('lib/Text/Suggest/README.md');

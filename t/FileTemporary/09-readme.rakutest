@@ -1,4 +1,0 @@
-use _ :Test;
-
-plan 1;
-subtest 'README examples', { doctest $?FILE.IO.parent(3).add('lib/File/Temporary/README.md') }

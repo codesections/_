@@ -1,4 +1,0 @@
-use _ :Test;
-
-plan 4;
-doctest $?FILE.IO.parent(3).add('lib/Text/Align/README.md');

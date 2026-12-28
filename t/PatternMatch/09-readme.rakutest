@@ -1,4 +1,0 @@
-use _ :Test;
-
-plan 7;
-doctest $?FILE.IO.parent(3).add('lib/Pattern/Match/README.md');
