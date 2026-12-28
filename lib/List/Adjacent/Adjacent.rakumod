@@ -13,5 +13,6 @@ our sub group-adjacent(@list, :&by = *.self --> Seq) is export {
             @group.push: value }
         take ($key => @group.List) if @group }
 
-    groups.lazy-if(@list.is-lazy)   # not always, because a lazy Seq has no .elems
+    # Not always lazy, because a lazy Seq has no .elems.  (@list.is-lazy would read all of a gather)
+    groups.lazy-if(@list.iterator.is-lazy)
 }
