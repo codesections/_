@@ -141,10 +141,12 @@ subtest “Failures leave everything as it was”, {
 
 #| Whether $text is one of the complete versions that the writers below write: one letter $size times, and a newline
 sub is-whole(Str $text, Int :$size!) { $text eq $text.substr(0, 1) x $size ~ “\n” }
+# On Windows, a write fails (and leaves the file whole) while somebody has the file open
 my $writer = ‘use _ <&spurt-atomically>;
               my ($file, $letter, $size, $times) = @*ARGS;
               say "started";
-              spurt-atomically($file, $letter x $size ~ "\n") for ^$times;’;
+              for ^$times { CATCH { default { .rethrow unless $*DISTRO.is-win }}
+                            spurt-atomically($file, $letter x $size ~ "\n") }’;
 sub writing(IO::Path $file, Str $letter, Int :$size!, Int :$times!) {
     Proc::Async.new($*EXECUTABLE, “-I$root”, ‘-e’, $writer, ~$file, $letter, $size, $times) }
 
@@ -153,7 +155,9 @@ subtest “Readers and writers at once”, {
     my $size = 300_000;
     spurt-atomically $file, ‘z’ x $size ~ “\n”;
     my @writers = <a b c>.map({ given writing($file, $_, :$size, :40times) { .stdout.tap; .start } });
-    @writers.push: start { spurt-atomically($file, ‘t’ x $size ~ “\n”) for ^40; True };
+    @writers.push: start { for ^40 { CATCH { default { .rethrow unless $*DISTRO.is-win }}
+                                     spurt-atomically($file, ‘t’ x $size ~ “\n”) }
+                           True };
     my (%reads, @versions);
     while @writers.grep({ .status ~~ Planned }) {
         with try $file.slurp { %reads{is-whole($_, :$size) ?? ‘whole’ !! ‘torn’}++; @versions.push(.substr(0, 1)) }
