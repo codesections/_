@@ -2,8 +2,21 @@ use _;
 use Test;
 plan 3;
 
-sub tmp-file(:(:$_ = $?FILE.IO)) {
-    "test-data.from.{.parent.basename}.{.basename}.ln$(callframe(1).line.Str).txt" }
+#| Checks what &paragraphs returns for a Str, and for the Path and the Handle of a file that contains it
+sub splits-into(Str $text, @paragraphs, :@unchomped) {
+    my $path = $*TMPDIR.add("lowbar-paragraphs-basic-$*PID.txt");
+    LEAVE $path.unlink;
+    $path.spurt: $text;
+
+    # (Each Handle is closed, because Windows can't replace a file that is still open)
+    for (Str        => { $text.&paragraphs: |%_ },
+         IO::Path   => { $path.&paragraphs: |%_ },
+         IO::Handle => { $path.open.&paragraphs: :close, |%_ }) -> (:key($type), :value(&split)) {
+        split().&is-deeply:                     @paragraphs,     $type;
+        split(:limit(2)).&is-deeply:          @paragraphs[^2], "$type with :limit";
+        split(:!chomp).&is-deeply:            @unchomped,      "$type with :!chomp keeps all whitespace";
+        split(:!chomp, :limit(3)).&is-deeply: @unchomped[^3],  "$type with :!chomp and :limit" }
+}
 
 subtest "Basic ¶ with bullets", {
     my $in = q:to/§eof/;
@@ -19,33 +32,13 @@ subtest "Basic ¶ with bullets", {
     A list of books published or in progress is maintained in raku.org.
     §eof
 
-    $in.lines[1..^*-1].join("\n").&paragraphs.&is-deeply:
-        $in.lines[1..^*-1],                "Splits bullets into ¶¶";
-    $in.&paragraphs.&is-deeply: $in.lines, "Splits bullets and headers into ¶¶";
+    $in.&splits-into: $in.lines, :unchomped($in.lines(:!chomp));
 
-    $in.&paragraphs(:limit(3)).&is-deeply:
-        $in.lines[^3],                     ":limit works when spliting bullets and headers into ¶¶";
-    $in.&paragraphs(:!chomp).&is-deeply:
-        $in.lines(:!chomp),                ":!chomp keeps ␤ in bullets";
-    $in.&paragraphs(:!chomp:limit(4)).&is-deeply:
-        $in.lines(:!chomp)[^4],            ":!chomp and :limit can be used together with bullets";
-
-    indir $*TMPDIR, {
-        my $path = tmp-file;
-        spurt $path, $in;
-        $path.IO.&paragraphs.&is-deeply: $in.lines,      "Spliting bullets and headers works with a Path";
-        $path.IO.open.&paragraphs.&is-deeply: $in.lines, "Spliting bullets and headers works with a Handle";
-        $path.IO.&paragraphs(:!chomp).&is-deeply:
-            $in.lines(:!chomp),                          "Keeping ␤ in bullets with :!chomp works with a Path";
-        $path.IO.open.&paragraphs(:!chomp).&is-deeply:
-            $in.lines(:!chomp),                          "Keeping ␤ in bullets with :!chomp works with a Handle";
-        unlink $path; }
+    my $bullets = $in.lines[1..^*-1];
+    $bullets.join("\n").&paragraphs.&is-deeply: $bullets, "Only bullets";
 }
 
-
-
-
-subtest "Basic ¶, seperated by blank lines", {
+subtest "Basic ¶, separated by blank lines", {
     my $in = q:to/§eof/;
         The sub form, which takes $*ARGFILES by default, will apply the lines method to the
         object that's the first argument, and pass it the rest of the arguments.
@@ -64,28 +57,10 @@ subtest "Basic ¶, seperated by blank lines", {
 
         §eof
 
-    $in.&paragraphs.&is-deeply: $in.trim.split("\n\n", :skip-empty), "Splits basic ¶";
-    $in.&paragraphs(:!chomp).&is-deeply: $in.comb(/.*?\n\n/),        "Keeps ␤ with :!chomp";
-
-    indir $*TMPDIR, {
-        my $path = tmp-file;
-        spurt $path, $in;
-        $path.IO.&paragraphs.&is-deeply:
-            $in.trim.split("\n\n", :skip-empty),  "Spliting basic ¶ works with a Path";
-        $path.IO.&paragraphs(:limit(2)).&is-deeply:
-            $in.trim.split("\n\n", :skip-empty)[^2],  ":limit(2) works when spliting basic ¶ with a Path";
-        $path.IO.&paragraphs(:limit(3)).&is-deeply:
-            $in.trim.split("\n\n", :skip-empty)[^3],  ":limit(3) works when spliting basic ¶ with a Path";
-        $path.IO.open.&paragraphs.&is-deeply:
-            $in.trim.split("\n\n", :skip-empty),  "Spliting basic ¶ works with a Handle";
-        $path.IO.&paragraphs(:!chomp).&is-deeply:
-            $in.comb(/.*?\n\n/),                  "Keeping ␤ in basic ¶ with :!chomp works with a Path";
-        $path.IO.open.&paragraphs(:!chomp).&is-deeply:
-            $in.comb(/.*?\n\n/),                  "Keeping ␤ in basic ¶ with :!chomp works with a Handle";
-        unlink $path; }
+    $in.&splits-into: $in.trim.split("\n\n"), :unchomped($in.comb(/.*?\n\n/));
 }
 
-subtest "Basic ¶, seperated by indentation", {
+subtest "Basic ¶, separated by indentation", {
     my $in = q:to/§eof/;
             The sub form, which takes $*ARGFILES by default, will apply the lines method to the
         object that's the first argument, and pass it the rest of the arguments.
@@ -101,23 +76,6 @@ subtest "Basic ¶, seperated by indentation", {
 
         §eof
 
-    $in.&paragraphs.&is-deeply:
-         $in.split("    ", :skip-empty)».trim-trailing, "Splits basic indented ¶";
-    $in.&paragraphs(:!chomp).&is-deeply:
-         $in.comb(/'    ' .*? <before '    ' | $>/),                "Keeps ␤ and indentation with :!chomp in basic indented ¶";
-
-    indir $*TMPDIR, {
-        my $path = tmp-file;
-        spurt $path, $in;
-        $path.IO.&paragraphs.&is-deeply:
-            $in.split("    ", :skip-empty)».trim-trailing, "Splits basic indented ¶ with a Path";
-        $path.IO.&paragraphs(:limit(3)).&is-deeply:
-            $in.split("    ", :skip-empty)».trim-trailing[^3], ":limit(3) works with basic indented ¶ with a Path";
-        $path.IO.open.&paragraphs.&is-deeply:
-            $in.split("    ", :skip-empty)».trim-trailing, "Splits basic indented ¶ with a Handle";
-        $path.IO.&paragraphs(:!chomp).&is-deeply:
-            $in.comb(/'    ' .*? <before '    ' | $>/),                "Keeps ␤ and indentation with :!chomp in basic indented ¶ with a Path";
-        $path.IO.open.&paragraphs(:!chomp).&is-deeply:
-            $in.comb(/'    ' .*? <before '    ' | $>/),                "Keeps ␤ and indentation with :!chomp in basic indented ¶ with a Handle";
-        unlink $path; }
+    $in.&splits-into: $in.split("    ", :skip-empty)».trim-trailing,
+                      :unchomped($in.comb(/'    ' .*? <before '    ' | $>/));
 }
