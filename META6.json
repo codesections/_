@@ -17,6 +17,7 @@
       "File::Walk": "lib/File/Walk/Walk.rakumod",
       "Function::Memoize": "lib/Function/Memoize/Memoize.rakumod",
       "Hash::Layers": "lib/Hash/Layers/Layers.rakumod",
+      "List::Adjacent": "lib/List/Adjacent/Adjacent.rakumod",
       "Self::Recursion": "lib/Self/Recursion/Recursion.rakumod",
       "Text::Wrap": "lib/Text/Wrap/Wrap.rakumod",
       "Text::Align": "lib/Text/Align/Align.rakumod",

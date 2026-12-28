@@ -1,0 +1,50 @@
+use _;
+use Test;
+plan 6;
+
+subtest "Groups", {
+    is-deeply group-adjacent(<a a b b a>).List, (a => <a a>, b => <b b>, a => ('a',)), "Runs stay apart and in order";
+    is-deeply group-adjacent([1, 1, 2]).List, (1 => (1, 1), 2 => (2,)),                "An array";
+    is-deeply group-adjacent((1, 1, 2).Seq).List, (1 => (1, 1), 2 => (2,)),            "A Seq";
+    is-deeply group-adjacent(()).List,     (),               "Nothing for an empty list";
+    is-deeply group-adjacent((5,)).List,   (5 => (5,),),     "One element";
+    is-deeply group-adjacent(((1, 2), (1, 2), (3,))).List, ((1, 2) => ((1, 2), (1, 2)), (3,) => ((3,),)),
+              "Elements that are lists stay whole" }
+
+subtest ":by", {
+    is-deeply group-adjacent(<ant ape bee asp>, :by(*.substr: 0, 1)).List,
+              (a => <ant ape>, b => ('bee',), a => ('asp',)), "The key comes from :by";
+    my @seen;
+    group-adjacent(^6, :by({ @seen.push: $_; $_ div 2 })).sink;
+    group-adjacent(^6, :by({ @seen.push: $_; $_ div 2 })).eager;
+    is-deeply @seen.tail(6).List, (^6).List, ":by is called once for each element, in order";
+    is group-adjacent(^6, :by(* div 2)).elems, 3, "A WhateverCode";
+    my $section;
+    is-deeply group-adjacent(<A 1 2 B 3>, :by({ $section = $_ if /<[A..Z]>/; $section })).List,
+              (A => ("A", <1>, <2>), B => ("B", <3>)), "A block that returns a variable, which changes" }
+
+subtest "Comparing keys", {
+    is group-adjacent((1, '1', 1.0, <1>)).elems, 4,                "Keys of different types differ";
+    is group-adjacent(^4, :by({ $_ div 2, 'x' })).elems, 2,        "Lists with equal elements are equal";
+    is group-adjacent(^4, :by({ [$_ div 2] })).elems, 2,           "… and so are arrays";
+    is group-adjacent(^4, :by({ Date.new(2026, 1, 1 + $_ div 2) })).elems, 2, "… and dates" }
+
+subtest "Undefined values", {
+    is-deeply group-adjacent((Any, Any, 1)).List, ((Any) => (Any, Any), 1 => (1,)), "An undefined first key";
+    is-deeply group-adjacent((1, Nil, Nil)).List, (1 => (1,), (Nil) => (Nil, Nil)), "Nil stays Nil";
+    is-deeply group-adjacent((Int, Str)).List, ((Int) => (Int,), (Str) => (Str,)),  "Type objects differ" }
+
+subtest "Laziness", {
+    my $calls = 0;
+    my $groups := group-adjacent((1..∞), :by({ $calls++; $_ div 3 }));
+    isa-ok $groups, Seq;
+    ok $groups.is-lazy, "The Seq is lazy";
+    is $calls, 0,       "Nothing is called before the Seq is read";
+    is-deeply $groups.head(2).List, (0 => (1, 2), 1 => (3, 4, 5)), "Groups of an infinite list";
+    is $calls, 6,       "… read no further than the start of the next group" }
+
+subtest "The groups are independent of the list", {
+    my @list = 1, 1, 2;
+    my @groups = group-adjacent(@list).eager;
+    @list[0, 2] = 8, 9;
+    is-deeply @groups.List, (1 => (1, 1), 2 => (2,)), "A later change to the list doesn't show" }

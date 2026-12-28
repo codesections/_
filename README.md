@@ -83,6 +83,10 @@ the `README` file in its directory.
     [README](https://github.com/codesections/_/blob/main/lib/Hash/Layers/README.md);
     [src](https://github.com/codesections/_/blob/main/lib/Hash/Layers/Layers.rakumod)
 
+  * `List::Adjacent` - provides a `group-adjacent` function that splits a list into runs of neighbors with the same key.
+    [README](https://github.com/codesections/_/blob/main/lib/List/Adjacent/README.md);
+    [src](https://github.com/codesections/_/blob/main/lib/List/Adjacent/Adjacent.rakumod)
+
   * `Pattern::Match` - pattern match with Raku's full destructuring from signature
     binding. [README](https://github.com/codesections/_/blob/main/lib/Pattern/Match/README.md); [src](https://github.com/codesections/_/blob/main/lib/Pattern/Match/Match.rakumod)
 

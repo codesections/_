@@ -6,6 +6,7 @@ need Control::Retry:ver<0.0.3+>:auth<zef:codesections>;
 need File::Walk:ver<0.0.3+>:auth<zef:codesections>;
 need Function::Memoize:ver<0.0.3+>:auth<zef:codesections>;
 need Hash::Layers:ver<0.0.3+>:auth<zef:codesections>;
+need List::Adjacent:ver<0.0.3+>:auth<zef:codesections>;
 need Text::Align:ver<0.0.3+>:auth<zef:codesections>;
 need Text::Paragraphs:ver<0.0.3+>:auth<zef:codesections>;
 need Text::Suggest:ver<0.0.3+>:auth<zef:codesections>;
@@ -22,6 +23,7 @@ my constant @default-export-pairs = ('&term:<&_>'     => &Self::Recursion::term:
                                      '&find-files'    => &File::Walk::find-files,
                                      '&memoize'       => &Function::Memoize::memoize,
                                      '&merge-hashes'  => &Hash::Layers::merge-hashes,
+                                     '&group-adjacent' => &List::Adjacent::group-adjacent,
                                      '&align-columns' => &Text::Align::align-columns,
                                      '&paragraphs'    => &Text::Paragraphs::paragraphs,
                                      '&did-you-mean'  => &Text::Suggest::did-you-mean,
