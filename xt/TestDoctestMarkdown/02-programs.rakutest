@@ -25,6 +25,7 @@ my @blocks =
     '… without the closing one'                 => 'not ok' => ‘say 5; # OUTPUT: «5’,
     '… without a colon'                         => 'not ok' => ‘say 5; # OUTPUT «5»’,
     '… in lower case'                           => 'not ok' => ‘say 5; # Output: «5»’,
+    '… with other spaces'                       => 'not ok' => ‘say 5; #OUTPUT  : «5»’,
 
     'an exception'                              => 'not ok' => ‘die’,
     'a Failure at the end'                      => 'not ok' => ‘"x".Int’,

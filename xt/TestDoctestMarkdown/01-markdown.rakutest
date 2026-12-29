@@ -5,6 +5,7 @@ use Test;
 my @documents =
     ‘with ~~~’                         => 'ok' => “~~~raku\nsay 1\n~~~\n”,
     ‘with a capital’                   => 'ok' => “``` Raku\nsay 1\n```\n”,
+    ‘with more after the word raku’    => 'ok' => “```raku foo\nsay 1\n```\n”,
     ‘with a longer closing fence’      => 'ok' => “```raku\nsay 1\n````\n”,
     ‘with an indented closing fence’   => 'ok' => “```raku\nsay 1\n   ```\n”,
     ‘never closed’                     => 'ok' => “```raku\nsay 1”,
@@ -33,6 +34,8 @@ my @documents =
     ‘with the config in braces’         => 'ok' => “<!-- doctest \{hidden => 'my \$x = 7;'} -->\n```raku\nsay \$x # OUTPUT: «7»\n```\n”,
     ‘with a comment of several lines, and an empty line after it’ => 'ok'
                                         => “<!--doctest hidden => 'my \$x = 3;\nmy \$y = 4;'\n-->\n\n```raku\nsay \$x + \$y # OUTPUT: «7»\n```\n”,
+    ‘with hidden code, and one after it that lacks this’ => 'ok, not ok'
+                                        => “<!-- doctest hidden => 'my \$x = 7;' -->\n{“```raku\nsay \$x\n```\n” x 2}”,
     ‘after hidden code that ends in a comment’ => 'not ok' => “<!-- doctest hidden => 'my \$x; # x' -->\n```raku\ndie\n```\n”,
     ‘after a comment with text behind it’      => 'ok, not ok' => “<!-- doctest hidden => 'die' --> x\n```raku\nsay 1\n```\n”,
     ‘after a comment that does not end’        => 'ok, not ok' => “<!-- doctest hidden => 'die'\n```raku\nsay 1\n```\n”;
