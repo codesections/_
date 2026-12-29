@@ -18,6 +18,7 @@ my $program = q:to/END/;
     sub is-only(  &block, *@tests) { check callframe(1).line, 'ok, dies',     &block, @tests }
     sub isn't-but(&block, *@tests) { check callframe(1).line, 'not ok, dies', &block, @tests }
     sub refuses(  &block, *@tests) { check callframe(1).line, 'dies, dies',   &block, @tests }
+    sub no-value( &block, *@tests) { check callframe(1).line, 'not ok, not ok', &block, @tests }
     sub gives($expected, &case)    { say '== ' ~ callframe(1).line ~ ": $expected"; verdict &case }
     sub verdict(&case)             { CATCH { default { say 'dies' } }; case }
 
@@ -27,6 +28,8 @@ my $program = q:to/END/;
     class Child is Thing { }
     class Unprintable { method raku { die 'no .raku' } }
     sub failing { fail X::Mine.new }
+    sub throws-here { die 'it threw' }
+    sub fails-here  { fail 'it failed' }
 
     holds  { 5 },                 { .true }, { .ok }, { .eq(5) }, { .eq('5') }, { .eq(4|5) };
     not-so { 5 },                 { .eq(6) }, { .eq(3|4) };
@@ -64,18 +67,42 @@ my $program = q:to/END/;
     is-only   { X::Mine.new.throw }, { .throws }, { .throws(X::Mine) }, { .throws(X::Mine, :message(/mine/)) };
     isn't-but { X::Mine.new.throw }, { .throws(X::AdHoc) }, { .throws(X::Mine, :message(/other/)) }, { .fails };
     is-only   { failing },           { .fails }, { .fails(X::Mine) }, { .fails(X::Mine, :message(/mine/)) };
-    isn't-but { failing },           { .fails(X::AdHoc) }, { .fails(X::Mine, :message(/other/)) };
+    isn't-but { failing },           { .fails(X::AdHoc) }, { .fails(X::Mine, :message(/other/)) }, { .throws }, { .throws(X::Mine) };
     isn't-but { 5 },                 { .throws }, { .fails };
 
-    # A result that could not be computed proves nothing, not even that it isn't 5
-    refuses { die 'x' }, { .true }, { .ok }, { .eq(5) }, { .like(/5/) }, { .eqv(5) }, { .deeply(5) }, { .cmp('==', 5) };
-    refuses { die 'x' }, { .isa(Str) }, { .isa('Str') }, { .does(Tagged) }, { .can('tag') }, { .approx(5) };
+    # A result that could not be computed proves nothing, not even that it isn't 5 …
+    no-value  { die 'x' }, { .true }, { .ok }, { .eq(5) }, { .like(/5/) }, { .eqv(5) }, { .deeply(5) }, { .cmp('==', 5) };
+    no-value  { die 'x' }, { .isa(Str) }, { .isa('Str') }, { .isa(Failure) }, { .does(Tagged) }, { .can('tag') };
+    no-value  { failing }, { .true }, { .ok }, { .eq(5) }, { .like(/5/) }, { .eqv(5) }, { .deeply(5) }, { .cmp('==', 5) };
+    no-value  { failing }, { .isa(Str) }, { .isa('Str') }, { .does(Tagged) }, { .can('tag') };
+    isn't-but { die 'x' }, { .approx(5) };
+    isn't-but { failing }, { .approx(5) };
+    no-value  { my $handled = failing; $handled.so; $handled }, { .true }, { .eq(5) }, { .eqv(5) };
+    # … nor does one that fails only when it is looked at
+    no-value  { (1, 2).map({ die 'x' }) }, { .eq(5) }, { .eqv((1, 2)) };
+    no-value  { 'abc' }, { .cmp('==', 5) };
+    gives 'not ok, ok',        { { die 'x' }.is.true or { 5 }.is(5) };
+    gives 'not ok - titled',   { #|(titled) { die 'x' }.isn't.eq(5) };
+    # The exception is shown, with the line that threw it
+    gives 'not ok',            { { throws-here }.isn't.eq(5) };
+    gives 'not ok',            { { fails-here }.isn't.eq(5) };
+
+    # A description made at run time
+    gives 'ok - n is 2, not ok - n is 3', { for 2, 3 -> $n { { $n }.is.described("n is $n").eq(2) } };
+    gives 'ok - mine',         { { 5 }.isn't.described('mine').eq(6) };
+    gives 'ok - mine',         { { 5 }.is.described('mine').not.eq(6) };
+    gives 'ok - mine',         { #|(fixed) { 5 }.is.described('mine').eq(5) };
+    gives 'ok - mine',         { { die 'x' }.is.described('mine').dies };
+    gives 'not ok - mine',     { { die 'x' }.is.described('mine').eq(5) };
+    refuses { 5 }, { .described('mine') }, { .described(Str).eq(5) }, { .described('mine', :message(/x/)).eq(5) };
+
     # A chain without a test at its end checks nothing
     refuses { 5 }, { .self }, { .not };
     # A named argument that would be ignored looks like a check that passed
     refuses { 5 }, { .true(:message(/x/)) }, { .ok(:message(/x/)) }, { .dies(:message(/x/)) }, { .lives(:message(/x/)) };
     refuses { 5 }, { .eq(5, :message(/x/)) }, { .like(/5/, :message(/x/)) }, { .cmp('==', 5, :message(/x/)) };
-    refuses { 5 }, { .eqv(5, :message(/x/)) }, { .deeply(5, :message(/x/)) }, { .approx(5, :tolerance(1)) };
+    refuses { 5 }, { .eqv(5, :message(/x/)) }, { .deeply(5, :message(/x/)) };
+    isn't-but { 5 }, { .approx(5, :tolerance(1)) };
     refuses { 5 }, { .isa(Int, :message(/x/)) }, { .does(Real, :message(/x/)) }, { .can('abs', :message(/x/)) };
     refuses { 5 }, { .not(:message(/x/)).eq(6) };
     # … and one of the wrong kind would never match
@@ -119,8 +146,8 @@ my @checks      = $proc.out.slurp(:close).split(/^^ '== '/).skip;
 $diagnostics   .= result;
 
 my @source   = $program.lines;
-my @expected = @source.keys.grep({ @source[$_] ~~ /^ [holds | not\-so | is\-only | isn\'t\-but | refuses | gives] » / });
-plan 4 + @expected;
+my @expected = @source.keys.grep({ @source[$_] ~~ /^ [holds | not\-so | is\-only | isn\'t\-but | no\-value | refuses | gives] » / });
+plan 6 + @expected;
 
 is-deeply @checks».split(':', 2)».[0]».Int.unique.List, @expected.map(* + 1).List, 'every line runs'
     or diag $diagnostics.substr(0, 1000);
@@ -139,5 +166,8 @@ for @expected -> $i {
 
 nok $diagnostics.contains('Fluent.rakumod'), 'no failure is reported in the module';
 is-deeply @failed.grep({ !$diagnostics.contains("at -e line $_\n") }).List, (), 'each failure is reported at its own line';
+for 'throws-here' => 'it threw', 'fails-here' => 'it failed' -> (:key($sub), :value($message)) {
+    my $line = 1 + @source.first(*.contains("sub $sub"), :k);
+    ok $diagnostics ~~ / $message \n \N* "-e line $line" \n /, "the message and the line are shown when it {$sub.split('-')[0]}" }
 
 eval-lives-ok 'use _ :Test; use Test; plan *', 'use Test can come after use _ :Test';
