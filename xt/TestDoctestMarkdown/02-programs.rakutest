@@ -8,6 +8,7 @@ my @blocks =
     '… of characters that mean something in a regex' => 'ok' => ‘say q[a "$x" {1} \n @b[] .*]; # OUTPUT: «a "$x" {1} \n @b[] .*»’,
     '… of a regex that would match'             => 'not ok' => ‘say 5; # OUTPUT: «.»’,
     '… for the lines of Windows'                => 'ok'     => ‘print "1\r\n2\r\n3\r\n" # OUTPUT: «1␤2␤3»’,
+    '… after which `not ok` is still not a result' => 'not ok' => ‘print "1\r\nnot ok 1\r\n"; die’,
     'the end of a line'                         => 'not ok' => ‘say 42; # OUTPUT: «2»’,
     'two parts of one line'                     => 'not ok' => “say 13; # OUTPUT: «1»\n# OUTPUT: «3»”,
     'one line for two OUTPUTs'                  => 'not ok' => “say 1; # OUTPUT: «1»\n# OUTPUT: «1»”,

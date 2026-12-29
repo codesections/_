@@ -64,6 +64,7 @@ sub ran(Str $code, Str :$hidden = ‘’) {
     my $proc    = run $*EXECUTABLE, |@lib, ‘-e’, $version ~ “\@*ARGS.shift.EVAL; print '$end'”, $program,
                       :merge, :bin;
     my $bytes   = $proc.out.slurp(:close);
-    my $printed = (try $bytes.decode) // $bytes.decode(‘utf8-c8’);   # (which can split the \r\n of Windows in two)
+    # (utf8-c8 can split the \r\n of Windows in two; and after a \r\n, &diag wouldn't put a # before the next line)
+    my $printed = ((try $bytes.decode) // $bytes.decode(‘utf8-c8’)).subst(“\r\n”, “\n”, :g);
     %(:printed($printed.subst($end, ‘’)), :finished($printed.contains($end)), :status($proc.exitcode || $proc.signal))
 }
