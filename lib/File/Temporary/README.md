@@ -19,8 +19,7 @@ either in `$_` or in its parameter.  There's no separate function for a temporar
 file in the directory.
 
 The directory is removed however the block ends: when it returns, when it throws an exception,
-when `return`, `last` or `next` leaves it, and when it calls `exit`.  (An `exit` in another thread,
-while the block is still running, is less sure: see [Signals](#signals).)
+when `return`, `last` or `next` leaves it, and when it calls `exit`.
 
 ```raku
 use _ <&with-tempdir>;
@@ -31,88 +30,53 @@ say "$!.message(); the directory is {$dir.e ?? 'still there' !! 'gone'}";
 # OUTPUT: «disk on fire; the directory is gone»
 ```
 
-## Options
+The directory is made in `$*TMPDIR`, or in the directory that you pass as `:in`.  Its name is random
+and begins with `tmp-`, or with your `:prefix`.  Only you can read it or write to it (except on
+Windows and on file systems without Unix permissions, such as FAT).
 
-| Option    | Default    | Meaning                                                                    |
-|-----------|------------|----------------------------------------------------------------------------|
-| `:prefix` | `tmp-`     | what the directory's name begins with; 16 random letters and digits follow |
-| `:in`     | `$*TMPDIR` | the directory to make it in, which must exist                              |
+## What gets deleted
 
-The prefix may contain letters, digits, `_`, `.` and `-`, or be empty.
+Everything in the directory goes when the block ends, **including the contents of any file system
+that's mounted inside it**.  Symbolic links are removed, but what they point to stays.
 
-```raku
-use _ <&with-tempdir>;
+To keep some of the files, copy them somewhere else before the block ends.  To keep the whole
+directory, rename it.  That only works within one file system, and `/tmp` is often a separate one, so
+pass an `:in` on the file system where the directory should end up.  Otherwise
+[`rename`](https://docs.raku.org/routine/rename) returns a `Failure`, and the directory is removed as
+usual.
 
-say with-tempdir({ .basename.substr(0, 6) ~ '…' }, :prefix<build->); # OUTPUT: «build-…»
-```
+**Don't delete the directory and make another at the same path.**  `&with-tempdir` may not be able to
+tell the two apart, and then it removes the new one with everything in it.
 
-## What it promises
-
-  * **The directory is new.**  `&with-tempdir` never uses a directory that was already there: if
-    something has the name, it throws.  On Linux, macOS and other Unix-like systems, the directory
-    is created so that only you can read it or write to it (mode `0700`).
-  * **Links are removed, not followed.**  If the block puts a symbolic link (or, on Windows, a
-    junction) in the directory, the link goes and what it points to stays.
-  * **Nothing else is removed.**  `&with-tempdir` remembers the directory that it made, by its full
-    path and its inode number, so it doesn't matter if the block changes `$*CWD`.  If the block has
-    removed the directory itself, or renamed it (which is how to keep one), there's nothing left to
-    do.  If something else is at the path by then – a file, a link, or a directory with another
-    inode number – `&with-tempdir` leaves that alone, and treats it as a directory that it
-    couldn't remove.
-  * **But a directory that the block makes at the same path is not safe there.**  If the block
-    removes its directory and then makes a new one under the same name, the new one may get the old
-    one's inode number (on ext4 it does, at once; on tmpfs it doesn't).  Then `&with-tempdir` can't
-    tell them apart, and removes the new directory with all that's in it.  The only way to keep a
-    directory is to rename it.
-  * **Trouble with the removal doesn't hide the block's own error.**  If the block ran to its end
-    and the directory can't be removed, `&with-tempdir` throws (and the block's value is lost).  If
-    the block ended in any other way, it prints one line to `STDERR` instead, and the block's
-    exception is the one that you get.
+If the directory can't be removed, `&with-tempdir` throws.  If the block was already ending in some
+other way, such as with an exception of its own, you get a line on `STDERR` instead.
 
 ## Signals
 
-A signal such as Ctrl-C ends the program at once, and **the directory stays**.  It also stays when
-the program crashes or is killed.
+A signal such as Ctrl-C ends the program at once, and **the directory stays**.  To have Ctrl-C clean
+up, let the signal set a variable that the block checks as it works:
 
-To have Ctrl-C clean up, make the block stop: let the signal set a variable that the block looks at,
-so that the block ends in the ordinary way.
-
+<!-- doctest hidden => 'my @chapters = <one two three>; sub render($_) { .uc }' -->
 ```raku
 use _ <&with-tempdir>;
 
 my $interrupted = False;
 signal(SIGINT).tap: { $interrupted = True };
 with-tempdir -> $dir {
-    for 1..3 -> $part { last if $interrupted;
-                        $dir.add("part-$part").spurt('…') }
+    for @chapters -> $chapter {
+        last if $interrupted;
+        $dir.add("$chapter.html").spurt: render($chapter)
+    }
 }
 exit 130 if $interrupted;
-say 'nobody pressed Ctrl-C'; # OUTPUT: «nobody pressed Ctrl-C»
 ```
 
-Turning the signal into an `exit` (`signal(SIGINT).tap: { exit 130 }`) is shorter, but it's only
-sure for a block that makes nothing at that moment, such as one that sleeps.  The signal's code runs
-in a thread of its own, so its `exit` removes the directory while the block is still running.  If
-the block (or a program that it has started) adds a file in the meantime, the directory can't be
-removed: it stays, with what was added last, and one line on `STDERR` says so.  The same goes for
-any other `exit` that doesn't come from the block's own thread.
+Don't call `exit` in the signal handler.  It runs in another thread, so the directory would be removed
+while the block is still writing to it, and might stay after all.
 
 ## Limits
 
-  * If the block returns a lazy `Seq` that reads files in the directory, the `Seq`'s code runs only
-    after the directory is gone.  End such a block with `.eager`.
-  * Rakudo can't create a directory _only if nothing has its name_.  So `&with-tempdir` looks before
-    it creates the directory, and makes sure afterwards that the directory is its own; and its
-    random names aren't made to withstand someone who tries to guess them.  That's enough against
-    accidents, and it makes it hard (but not impossible) for another user of a shared directory
-    like `/tmp` to slip something of theirs under the name.  Where that matters, pass an `:in` that
-    only you can write to.
-  * Windows, and file systems that keep no modes (such as FAT), give the directory whatever access
-    the directory around it has.
-  * While the directory is being removed, nothing else should be changing it: Rakudo can only ask
-    whether something is a link and then remove it, in two steps.  (An `exit` in another thread
-    removes it while the block may still be changing it.)
-  * An exception from the block is caught and thrown again (with its backtrace) once the directory
-    is gone, so a handler further out can't `.resume` it.
-  * The removal stops at the first thing that it can't remove.  It doesn't stop at a file system
-    that's mounted inside the directory: that's emptied like any other directory.
+  * If the block returns a lazy `Seq` that reads the directory, it's read only after the directory is
+    gone, and you may get an empty list instead of an error.  End such a block with `.eager`.
+  * In a shared directory like `/tmp`, another user who tries hard enough could slip something of
+    theirs in under the name.  Where that matters, pass an `:in` that only you can write to.
