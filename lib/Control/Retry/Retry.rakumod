@@ -16,8 +16,8 @@ our sub retry(&block, PositiveIntOrInf :$attempts  = 3,
           if value ~~ Failure:D { value.handled = False;
                                   value.self }   # throws, and (unlike .exception.throw) keeps the backtrace
           return value }
-        sleep $wait;
-        attempt $n + 1, min($wait × $backoff, $max-delay) }
+        sleep min($wait, $max-delay);
+        attempt $n + 1, $wait × $backoff }
 
-    attempt 1, min($delay, $max-delay)
+    attempt 1, $delay
 }
