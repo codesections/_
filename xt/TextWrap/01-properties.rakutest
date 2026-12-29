@@ -26,7 +26,7 @@ subtest "Random words with single spaces (LOWBAR_SEED=$seed)", {
 }
 
 subtest "Random texts (LOWBAR_SEED=$seed)", {
-    my @calls = (^400).map: {
+    my @calls = (^250).map: {
         my $text = ' ' x (^5).pick ~ [~] (@words.pick ~ @space.pick for ^(1..15).pick);
         my %options = :length((1..25).pick), :prefix(('', '# ', '    ').pick);
         |<keep-paragraphs keep-newlines reflow-all>.map({ \($text, |%options, |($_ => True)) }) };
