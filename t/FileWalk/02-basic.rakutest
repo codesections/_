@@ -8,85 +8,87 @@ my $root  = $world.add(‘root’);
 my @files = <.git/config .hidden a.md b.txt sub/c.txt sub/deep/d.txt sub.txt z/e.txt>;
 .parent.mkdir && .spurt(‘x’) for @files.map({ $root.add: $_ });
 $root.add(‘empty’).mkdir;
-END { sub remove($_) { if .d && !.l { .chmod(0o700); remove($_) for .dir.eager; .rmdir } else { .unlink or .rmdir }}
-      remove $_ with $world }
+sub delete-tree(IO::Path $_) {
+    if .l or !.d { .unlink or .rmdir } else { .chmod(0o700); delete-tree($_) for .dir.eager; .rmdir } }
+END delete-tree($_) with $world;
 
-#| The paths found, relative to the root and with / on every platform
-sub found(|options) { find-files($root, |options).map({ .relative($root).subst(‘\\’, ‘/’, :g) }).List }
+#| The paths found, relative to the root and with / on every platform: the first 20, since a walk that follows a
+#| link in a loop finds hundreds
+sub found(|options) { find-files($root, |options).head(20).map({ .relative($root).subst(‘\\’, ‘/’, :g) }).List }
 
 subtest “What is found”, {
-    #| Regular files at every depth, hidden ones too, sorted by name in each directory
+    #| find-files returns the regular files at every depth, hidden ones too, each directory sorted by name
     { found() }.is.eqv(@files.List);
-    #| :test can ask for directories, which come before their contents
+    #| find-files(:test(*.d)) returns the directories, each before those inside it
     { found(:test(*.d)) }.is.eqv(<.git empty sub sub/deep z>);
-    #| Nothing in an empty directory
-    { find-files($root.add: ‘empty’).elems }.is(0) }
+    #| find-files returns nothing for an empty directory
+    { find-files($root.add: ‘empty’).List }.is.eqv(()) }
+
+subtest “The start”, {
+    #| Without a start, find-files walks the current directory
+    { indir $root, { find-files(:skip(*.d))».Str } }.is.eqv(<.hidden a.md b.txt sub.txt>);
+    #| A relative start gives relative paths, also where the Seq is read after the current directory has changed
+    { (indir $root, { find-files(‘z’) })».Str }.is.eqv(($*SPEC.catfile(‘z’, ‘e.txt’),));
+    #| find-files refuses a start that is missing, at the call
+    { find-files($root.add: ‘missing’).^name }.is.throws(X::IO::Dir, path => $root.add(‘missing’).absolute);
+    #| find-files refuses a start that is a file, at the call
+    { find-files($root.add: ‘a.md’).^name }.is.throws(X::IO::Dir, path => $root.add(‘a.md’).absolute) }
+
+subtest “Laziness”, {
+    my $tested = 0;
+    my $paths := find-files($root, :test({ $tested++; True }));
+    #| find-files tests no path before its Seq is read
+    { $tested }.is(0);
+    #| The first path read from find-files is the first in order of names
+    { $paths.head.basename }.is(‘.git’);
+    #| Reading the first path from find-files tests no other path
+    { $tested }.is(1) }
 
 subtest “:skip”, {
-    #| A skipped directory isn't entered
+    #| find-files doesn't enter a directory that :skip matches
     { found(:skip(*.basename eq ‘sub’)) }.is.eqv(<.git/config .hidden a.md b.txt sub.txt z/e.txt>);
-    #| … or listed
+    #| find-files doesn't return a directory that :skip matches, though :test asks for directories
     { found(:skip(*.basename eq ‘sub’), :test(*.d)) }.is.eqv(<.git empty z>);
-    #| :skip applies to files too
+    #| find-files leaves out the files that :skip matches
     { found(:skip(/‘.txt’ $/)) }.is.eqv(<.git/config .hidden a.md>);
-    #| :skip can be a junction of tests
+    #| :skip can be a junction of tests, and leaves out what any of them matches
     { found(:skip(any(/‘.md’ $/, *.basename eq ‘sub’))) }.is.eqv(<.git/config .hidden b.txt sub.txt z/e.txt>);
-    #| A junction of strings isn't refused, though it is compared with each whole path and so skips nothing
-    { try found(:skip(any <sub z>)) }.is.eqv(@files.List) }
+    #| A junction of strings for :skip isn't refused: it is compared with each whole path, and so skips nothing
+    { found(:skip(any <sub z>)) }.is.eqv(@files.List) }
 
 subtest “A :test or :skip that is a string, a list or a set”, {
     # (.^name reads nothing, so it's the call itself that has to throw)
-    #| A string for :skip would be compared with each whole path, and is refused at the call
+    #| find-files refuses a string for :skip at the call: it would be compared with each whole path
     { find-files($root, :skip<sub>).^name }.is.throws(X::AdHoc, message => /‘:skip’/);
-    #| … and so is a list
+    #| find-files refuses a list for :skip at the call
     { find-files($root, :skip<sub z>).^name }.is.throws(X::AdHoc, message => /‘:skip’/);
-    #| … and a set
+    #| find-files refuses a set for :skip at the call
     { find-files($root, :skip(set ‘sub’)).^name }.is.throws(X::AdHoc, message => /‘:skip’/);
-    #| … also for :test
+    #| find-files refuses a string for :test at the call
     { find-files($root, :test<a.md>).^name }.is.throws(X::AdHoc, message => /‘:test’/) }
-
-subtest “The start”, {
-    #| The default is the current directory
-    { indir $root, { find-files(:skip(*.d))».Str } }.is.eqv(<.hidden a.md b.txt sub.txt>);
-    #| A relative start gives relative paths, which are read here after the current directory has changed back
-    { (indir $root, { find-files(‘z’) })».Str }.is.eqv(($*SPEC.catfile(‘z’, ‘e.txt’),));
-    #| A start that is missing is refused at the call
-    { find-files($root.add: ‘missing’).^name }.is.throws(X::IO::Dir, path => $root.add(‘missing’).absolute);
-    #| … and so is one that is a file
-    { find-files($root.add: ‘a.md’).^name }.is.throws(X::IO::Dir, path => $root.add(‘a.md’).absolute) }
 
 subtest “A regex sees the whole path, and so the start too”, {
     #| The paths found from a relative start in the root, with / on every platform
     sub found-from(Str $start, |options) {
         indir $root, { find-files($start, |options)».Str.map(*.subst(‘\\’, ‘/’, :g)).List } }
-    #| :skip(/sub/) leaves out all that is in a start with that name
+    #| find-files(‘sub’, :skip(/sub/)) finds nothing: the regex matches the start in every path
     { found-from ‘sub’, :skip(/sub/) }.is.eqv(());
-    #| … and :test(/^ sub/) finds all of it, directories too: the path begins with the start, as it was passed
+    #| find-files(‘sub’, :test(/^ sub/)) finds all that is in sub, directories too: each path begins with the start
     { found-from ‘sub’, :test(/^ sub/) }.is.eqv(<sub/c.txt sub/deep sub/deep/d.txt>) }
-
-subtest “Laziness”, {
-    my $tested = 0;
-    my $paths := find-files($root, :test({ $tested++; True }));
-    #| Nothing is tested before the Seq is read
-    { $tested }.is(0);
-    #| The first path
-    { $paths.head.basename }.is(‘.git’);
-    #| … is found without testing the rest
-    { $tested }.is(1) }
 
 subtest “Changes while the Seq is read”, {
     my $tree = $world.add(‘changing’);
     .parent.mkdir && .spurt(‘x’)
         for <deleted/inner/file renamed/inner/file stays/file stays/inner/file top>.map({ $tree.add: $_ });
     my @seen;
-    #| The caller may delete or rename each directory as it gets it
+    #| The caller may delete or rename each directory as find-files returns it
     { for find-files($tree, :test(*.d)) {
           @seen.push: .basename;
           if    .basename eq ‘deleted’ { .add(‘inner/file’).unlink; .add(‘inner’).rmdir; .rmdir }
           elsif .basename eq ‘renamed’ { .rename($world.add(‘elsewhere’)) }}}.is.lives;
-    #| Such a directory isn't entered, and the walk goes on
+    #| find-files doesn't enter a directory that the caller deleted or renamed, and walks on to the others
     { @seen }.is.eqv([<deleted renamed stays inner>]);
-    #| `.unlink for find-files(…)` deletes every file
+    #| `.unlink for find-files(…)` deletes every file, so that find-files then finds none
     { .unlink for find-files($tree); find-files($tree).map(*.relative($tree)) }.is.eqv(()) }
 
 #| Makes a link in the root and returns it, or returns Nil where no link can be made.  (On Windows, a link to a
@@ -101,25 +103,25 @@ sub linked(Str $name, Str :$to!) {
 subtest “Links to directories”, {
     with linked ‘loop’, :to<.> -> $loop {
         LEAVE { .unlink or .rmdir given $loop }
-        #| A link to a directory isn't entered, so one that leads upward makes no loop
+        #| find-files doesn't enter a link to a directory, so one that leads upward makes no loop
         { found() }.is.eqv(@files.List);
-        #| … but :test sees it
+        #| find-files(:test(*.l)) returns a link to a directory
         { found(:test(*.l)) }.is.eqv((‘loop’,));
-        #| A start that is a link is entered
-        { try find-files($loop).elems }.is(+@files) }
+        #| find-files enters a start that is a link to a directory
+        { find-files($loop).elems }.is(+@files) }
     else { skip ‘cannot make a link here’ }}
 
 subtest “Links to files, and to nothing”, {
     with linked ‘link’, :to<a.md> -> $link {
         LEAVE $link.unlink;
-        #| A link to a file counts as a file
+        #| find-files returns a link to a file, as it does a file
         { found().grep(‘link’).elems }.is(1) }
     else { skip ‘cannot make a link here’ }
     with linked ‘dangling’, :to<missing> -> $dangling {
         LEAVE $dangling.unlink;
-        #| A link that leads nowhere isn't a file
+        #| find-files doesn't return a link that leads nowhere: it is no file
         { found() }.is.eqv(@files.List);
-        #| … but :test sees it
+        #| find-files(:test(*.l)) returns a link that leads nowhere
         { found(:test(*.l)) }.is.eqv((‘dangling’,)) }
     else { skip ‘cannot make a link here’ }}
 
@@ -130,9 +132,9 @@ subtest “An unreadable directory”, {
         if try .dir.elems { skip ‘this user can read every directory’ }
         else {
             my @seen;
-            #| It makes the walk throw
+            #| find-files throws when the walk reaches a directory that can't be read
             { @seen.push(.basename) for find-files($root) }.is.throws(X::IO::Dir);
-            #| … when it gets there, and not before
+            #| find-files returns what comes before a directory that can't be read, and throws only then
             { @seen }.is.eqv([<config .hidden a.md b.txt>]);
-            #| With a :skip for that directory, the walk goes on
+            #| With a :skip for a directory that can't be read, find-files walks on past it
             { found(:skip(*.basename eq ‘sub’)) }.is.eqv(<.git/config .hidden a.md b.txt sub.txt z/e.txt>) }}}

@@ -2,14 +2,14 @@ use _ <&spurt-atomically &with-tempdir>;
 use _ :Test;
 plan 4;
 
-# What is slow or depends on timing, and what t/FileAtomic relies on in Rakudo's random numbers.  That directory has
-# the tests that every installation runs
+# What is slow or depends on timing, and what t/FileAtomic relies on in Rakudo's random numbers.  That directory
+# has the tests that every installation runs
 
 my $root = $?FILE.IO.parent(3);
 
 #| A subtest with a new directory to write in, which goes when the subtest ends
 sub subtest-in-dir(Str $description, &tests) { subtest $description, { with-tempdir &tests } }
-#| Whether $text is one of the complete versions that the writers below write: one letter $size times, and a newline
+#| Whether $text is one of the complete versions that the writers below write: a letter $size times, and a newline
 sub is-whole(Str $text, Int :$size!) { $text eq $text.substr(0, 1) x $size ~ “\n” }
 
 # On Windows, a write fails (and leaves the file whole) while somebody has the file open
@@ -36,14 +36,16 @@ subtest-in-dir “Three programs and a thread replace a file that is read meanwh
         else                 { %reads<failed>++ }}
     my @ended = await @writers;
 
-    #| Every read gets the whole of one writer's contents, never an empty file or a part
+    #| No read gets an empty file or a part of one while four writers replace it: each gets one writer's contents
     { %reads<torn> }.is(0);
-    #| The file is whole at the end
+    #| The file holds the whole of one writer's contents when four writers have replaced it 40 times each
     { is-whole $file.slurp, :$size }.is.true;
     if $*DISTRO.is-win { skip ‘on Windows a file that somebody has open cannot be replaced’ }
-    else { #| No read fails, and no writer
-           { (%reads<failed>, @ended.grep(!*).elems) }.is.eqv((0, 0)) }
-    #| No other file is left
+    else { #| No read fails for want of a file while four writers replace it
+           { %reads<failed> }.is(0);
+           #| None of the four writers fails
+           { @ended.grep(!*).elems }.is(0) }
+    #| spurt-atomically leaves no other file when four writers have replaced one
     { $dir.dir».basename }.is.eqv((‘file’,)) }
 
 subtest-in-dir “A program that is killed while it writes”, -> $dir {
@@ -55,12 +57,12 @@ subtest-in-dir “A program that is killed while it writes”, -> $dir {
         react { whenever $program.stdout.lines { sleep $n × .017; $program.kill(SIGKILL) }
                 whenever $program.start        { done }}
         is-whole $file.slurp, :$size }
-    #| After each of 6 kills, at different moments, the file is whole
+    #| The file is whole after each of 6 kills of a program that was replacing it, at different moments
     { @whole.grep(?*).elems }.is(6) }
 
 subtest-in-dir “Several files at once”, -> $dir {
     await (^8).map: -> $n { start { spurt-atomically $dir.add(“file-$n”), “contents $_ of $n” for ^25 } };
-    #| 8 threads each write their own file 25 times, and leave nothing else
+    #| When 8 threads have each replaced a file of their own 25 times, each file holds its last contents
     { $dir.dir.sort.map({ .basename => .slurp }) }.is.eqv((^8).map({ “file-$_” => “contents 24 of $_” }).List) }
 
 subtest-in-dir “The same seed gives the new file the same name”, -> $dir {
@@ -69,7 +71,7 @@ subtest-in-dir “The same seed gives the new file the same name”, -> $dir {
     sub new-file { srand 20261228; try spurt-atomically $dir.add(‘directory’), ‘x’; $!.?from }
     new-file;
     my @names = new-file() xx 5;
-    #| The exception for a rename that fails tells the name
+    #| The exception for a rename that fails tells the path of the new file, in each of 5 writes
     { @names.grep(*.defined).elems }.is(5);
-    #| From the second attempt of a program on, every attempt has the same one
+    #| After the same seed, each write but the first of a program gives its new file the same name
     { @names.map({ $_ // ‘’ }).unique.elems }.is(1) }
