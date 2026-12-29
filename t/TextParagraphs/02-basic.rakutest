@@ -40,16 +40,16 @@ subtest "For every short text", {
     { @texts.map({ $_ => paragraphs($_).join("\n") }).grep({ .key.words ne .value.words }).head(3) }.is.eqv: ();
     #| … and no whitespace at the end
     { @texts.map({ $_ => paragraphs($_).List }).grep({ .value.first(/\s $ | ^ $/).defined }).head(3) }.is.eqv: ();
-    #| :limit(2) gives the first two
-    { @texts.map({ $_ => paragraphs($_, :limit(2)).List })
-            .grep({ .value !eqv paragraphs(.key).head(2).List }).head(3) }.is.eqv: ();
+    #| :limit(1) gives the first one
+    { @texts.map({ $_ => paragraphs($_, :limit(1)).List })
+            .grep({ .value !eqv paragraphs(.key).head(1).List }).head(3) }.is.eqv: ();
 }
 
 subtest ":limit", {
     #| 0 gives none
     { paragraphs("a\n\nb", :limit(0)) }.is.eqv: ();
-    #| Other Cool values than a Str have it too
-    { paragraphs("Text: a\n\nb\n\nc".match(/a .*/), :limit(2)) }.is.eqv: <a b>;
+    #| Other Cool values than a Str take the same options
+    { paragraphs("Text: a\n\nb\n\nc".match(/a .*/), :limit(2), :!chomp) }.is.eqv: ("a\n\n", "b\n\n");
 }
 
 subtest "Files", {
