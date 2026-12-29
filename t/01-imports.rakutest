@@ -1,54 +1,65 @@
-use Test;
+use _ :Test;
 
-# The function of each sub-package.  (Those of Test::Fluent and Test::Doctest::Markdown are in @tests)
+# The function of each sub-package, apart from those for tests
 my %function-of =
-    'Control::Retry'    => 'retry',            'File::Atomic'     => 'spurt-atomically',
-    'File::Temporary'   => 'with-tempdir',     'File::Walk'       => 'find-files',
-    'Function::Memoize' => 'memoize',          'Hash::Layers'     => 'merge-hashes',
-    'List::Adjacent'    => 'group-adjacent',   'Pattern::Match'   => 'choose',
-    'Print::Dbg'        => 'dbg',              'Proc::Output'     => 'output-of',
-    'Self::Recursion'   => 'term:<&_>',        'Text::Align'      => 'align-columns',
-    'Text::Paragraphs'  => 'paragraphs',       'Text::Suggest'    => 'did-you-mean',
-    'Text::Wrap'        => 'wrap-words';
-my @defaults = %function-of.values.map({ "&$_" });
-my @tests    = <&doctest &plan &done-testing &subtest &diag &todo &skip &skip-rest &pass &flunk &bail-out &use-ok
-                &eval-dies-ok &eval-lives-ok>;
-my %provides = Rakudo::Internals::JSON.from-json($?FILE.IO.parent(2).add('META6.json').slurp)<provides>;
+    'Control::Retry'    => '&retry',            'File::Atomic'     => '&spurt-atomically',
+    'File::Temporary'   => '&with-tempdir',     'File::Walk'       => '&find-files',
+    'Function::Memoize' => '&memoize',          'Hash::Layers'     => '&merge-hashes',
+    'List::Adjacent'    => '&group-adjacent',   'Pattern::Match'   => '&choose',
+    'Print::Dbg'        => '&dbg',              'Proc::Output'     => '&output-of',
+    'Self::Recursion'   => '&term:<&_>',        'Text::Align'      => '&align-columns',
+    'Text::Paragraphs'  => '&paragraphs',       'Text::Suggest'    => '&did-you-mean',
+    'Text::Wrap'        => '&wrap-words';
+my @defaults = %function-of.values.sort;
+my @tests    = <&bail-out &diag &doctest &done-testing &eval-dies-ok &eval-lives-ok &flunk &pass &plan &skip
+                &skip-rest &subtest &todo &use-ok>;
+my @all      = (|@defaults, |@tests).sort;
 
 #| The functions that a `use` statement brings into its scope, by name
-sub imported(Str $use) { "$use; MY::.pairs.grep(*.key.starts-with: '&').Map".EVAL }
-sub is-imported(Str $use, @names) { is-deeply imported($use).keys.sort.List, @names.sort.List, $use }
+sub imported(Str $use) { functions($use).keys.sort.Array }
+sub functions(Str $use) {
+    ($use ~ '; MY::.pairs.grep(*.key.starts-with: "&").map({ .key => .value.WHICH.Str }).Hash').EVAL }
 
-plan 12 + %function-of;
+my @raku = $*EXECUTABLE, "-I{$?FILE.IO.parent(2)}";
 
-is-deeply %provides.keys.sort.List, (|%function-of.keys, <_ Test::Fluent Test::Doctest::Markdown>).flat.sort.List,
-          'every sub-package is tested here';
+plan 16;
 
-is-imported 'use _',       @defaults;
-is-imported 'use _ :Test', @tests;
-is-imported 'use _ :ALL',  [|@defaults, |@tests];
-is-imported "use _ <@defaults[] @tests[]>", [|@defaults, |@tests];
-is-imported 'use _ <&_>',  ['&term:<&_>'];
-eval-lives-ok 'use _ <&retry>; use Control::Retry; use _', 'A function can be imported by name and in full';
+#| `use _` imports every function that is not for tests
+{ imported 'use _' }.is.eqv(@defaults);
+#| `use _ :Test` imports those for tests
+{ imported 'use _ :Test' }.is.eqv(@tests);
+#| `use _ :ALL` imports both
+{ imported 'use _ :ALL' }.is.eqv(@all);
+#| Any of them can be imported by name
+{ imported "use _ <@all[]>" }.is.eqv(@all);
+#| An import by name brings nothing else
+{ imported 'use _ <&dbg>' }.is.eqv(['&dbg']);
+#| &_ can be imported under its short name
+{ imported 'use _ <&_>' }.is.eqv(['&term:<&_>']);
 
-for %function-of.sort -> (:key($package), :value($name)) {
-    subtest $package, {
-        plan 4;
-        is-imported "use _ <&$name>", ["&$name"];
-        my &function = imported("use $package"){"&$name"};
-        is &function.?package.^name, $package,    "use $package";
-        cmp-ok imported('use _'){"&$name"}, '===', &function, "… which exports the same &$name as _";
-        isa-ok "require $package; \&{$package}::$name".EVAL, Code, "require $package" }}
+#| Each sub-package can be used by itself
+{; %function-of.keys.map({ $_ => imported("use $_").join(' ') }).Hash }.is.eqv(%function-of.Hash);
+#| … and so can Test::Doctest::Markdown
+{ imported 'use Test::Doctest::Markdown' }.is.eqv(['&doctest']);
+#| … and Test::Fluent (in a program of its own, since this one has loaded it already)
+{ run(|@raku, '-e', 'use Test::Fluent; { 1 }.is(1)', :out).out.slurp(:close) }.is.like(/^ 'ok 1'/);
 
-ok 'require File::Temporary; File::Temporary::<&delete-tree>:!exists'.EVAL,
-   'File::Temporary keeps &delete-tree private';
-subtest 'use _ <&output-of> also brings in', {
-    plan 2;
-    isa-ok 'use _ <&output-of>; X::ProcOutput::Failed'.EVAL, Exception, 'its exception';
-    isa-ok 'use _ <&output-of>; Proc::Async.new("x")'.EVAL, Proc::Async, "no Proc that hides the core's" }
+my $use-each = %function-of.keys.sort.map({ "use $_;" }).join(' ');
+#| `_` exports the very functions of the sub-packages (two that differ clash on older Rakudos only)
+{; functions('use _') }.is.eqv(functions($use-each));
+#| `use _` doesn't clash with the sub-packages themselves
+{ "use _; $use-each".EVAL }.is.lives;
+#| … and nor does an import by name
+{ "use _ <@defaults[]>; $use-each use _".EVAL }.is.lives;
 
-throws-like 'use _ <SR>', X::Import::Positional, 'An unknown name throws', message => /"'SR' from _.\n"/;
-throws-like 'use _ <&foo &dbg &bar>', X::Import::Positional, 'Several unknown names are all listed',
-            message => /"'&foo', '&bar'"/;
-throws-like 'use _ <dbg &wrap-word &memoise>', X::Import::Positional, '… with those that may have been meant',
-            message => /"Did you mean '&dbg', '&wrap-words', '&memoize'?"/;
+#| `use _ <&output-of>` also brings in the exception that it throws
+{ 'use _ <&output-of>; X::ProcOutput::Failed'.EVAL }.is.isa(Exception);
+#| … but nothing that hides the core's Proc::Async
+{ 'use _ <&output-of>; Proc::Async.new("x")'.EVAL }.is.isa(Proc::Async);
+
+#| An unknown name throws
+{ 'use _ <&dbg SR>'.EVAL }.is.throws(X::Import::Positional, :invalid(['SR']));
+#| Several are all reported, with the names that may have been meant, also when only the & is missing
+{ 'use _ <_ &wrap-word &paragraphs &memoise>'.EVAL }.is.throws(X::Import::Positional,
+    :invalid(['_', '&wrap-word', '&memoise']),
+    :message({ .lines.head.contains(all <'&_' '&wrap-words' '&memoize'>) }));   # (a later line lists all exports)

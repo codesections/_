@@ -1,0 +1,34 @@
+use _ :Test;
+
+# The examples in README.md and in the README of each sub-package.  Each README is tested by a program of its
+# own, several at a time, since every example starts a program too.
+my $root    = $?FILE.IO.parent(2);
+my @readmes = Rakudo::Internals::JSON.from-json($root.add('META6.json').slurp)<provides>.values.sort
+                  .map({ $_ eq 'lib/_.rakumod' ?? 'README.md' !! .subst(/<-[/]>+ $/, 'README.md') });
+my $jobs    = +(%*ENV<LOWBAR_TEST_JOBS> // $*KERNEL.cpu-cores);   # (t/run-all.raku passes on its --jobs)
+
+my $test-one = q:to/§/;
+    use _ :Test;
+    my $file  = @*ARGS[0].IO;
+    my $text  = $file.slurp;
+    my $raku  = /^^ \h* '```raku'/;
+    my $fence = /^^ '````markdown' \N* \n <( .*? )> ^^ '````'/;   # an example that is itself Markdown
+
+    # So that no example is missed, and there is at least one
+    plan $text.comb($raku).elems || 1;
+    doctest(~$_, :file-name("the Markdown in $file")) for $text.match($fence, :g).grep(*.match: $raku);
+    doctest($file) if $text.subst($fence, '', :g).match($raku);
+    §
+
+plan +@readmes;
+my @results = @readmes.race(:1batch, :degree($jobs max 1)).map: -> $path {
+    my $child  = Proc::Async.new: $*EXECUTABLE, "-I$root", '-e', $test-one, $path;
+    my $errors = '';
+    $child.stdout.tap;
+    $child.stderr.tap({ $errors ~= $_ });
+    my $proc   = await $child.start: :cwd($root);
+    %(:$path, :passed(?$proc), :$errors) }
+
+for @results.sort(*<path>) -> (:$path, :$passed, :$errors) {
+    if $passed { pass $path }
+    else       { flunk $path; diag $errors }}

@@ -1,0 +1,28 @@
+use _ :Test;
+use _ <&with-tempdir>;
+
+# Installs `_` beside others that it must not load instead of its own sub-packages (issue #12)
+my $lowbar  = Distribution::Path.new($?FILE.IO.parent(2));
+my $version = $lowbar.meta<version>;
+
+#| Installs a Text::Wrap that has no &wrap-words
+sub install-rival($repo, :$in, :$name, :$ver, :$auth) {
+    given $in.add("$name.subst('::', '-')-$ver") {
+        .add('lib').mkdir;
+        .add('META6.json').spurt: Rakudo::Internals::JSON.to-json:
+            %(:$name, :version($ver), :$auth, :provides{ 'Text::Wrap' => 'lib/Wrap.rakumod' });
+        .add('lib/Wrap.rakumod').spurt: 'unit module Text::Wrap; sub wrap-text($_) is export { $_ }';
+        $repo.install: Distribution::Path.new($_) }}
+
+plan 1;
+with-tempdir -> $tmp {
+    my $repo = CompUnit::RepositoryRegistry.repository-for-spec("inst#{$tmp.add('repo')}", :next-repo($*REPO));
+    install-rival $repo, :in($tmp), :name<Text::Wrap>, :ver<9>,       :auth<zef:rival>;
+    install-rival $repo, :in($tmp), :name<Text::Wrap>, :ver($version), :auth<zef:rival>;
+    install-rival $repo, :in($tmp), :name<_>,          :ver<9>,       :auth<zef:codesections>;   # a later `_`
+    $repo.install: $lowbar;
+
+    my $proc = run $*EXECUTABLE, '-e', "use _:ver<$version>; " ~ 'print wrap-words("aaa bbb ccc", :length(8))',
+                   :out, :merge, :cwd($tmp), :env(|%*ENV, RAKULIB => $repo.path-spec);
+    #| `_` loads its own Text::Wrap, not one by somebody else or of another version
+    { $proc.out.slurp(:close) }.is("aaa bbb\nccc") }
