@@ -10,9 +10,11 @@ class X::ProcOutput::Failed is Exception is export {
 
     method message {
         my $command = @!command.map({ /^ <[\w . / : = @ % + , \-]>+ $/ ?? $_ !! .raku }).join(' ');
-        "The command `$command` " ~ ($!signal        ?? "was killed by signal $!signal" !!
-                                     $!exitcode < 0 ?? "couldn't be started"           !! "exited with code $!exitcode")
-                                  ~ ($!err.trim      ?? ":\n" ~ $!err.trim-trailing.indent(4) !! '') }
+        my $failure = $!signal       ?? "was killed by signal $!signal"
+                   !! $!exitcode < 0 ?? "couldn't be started"
+                   !!                   "exited with code $!exitcode";
+        my $reason  = $!err.trim     ?? ":\n" ~ $!err.trim-trailing.indent(4) !! '';
+        "The command `$command` $failure$reason" }
 }
 
 our sub output-of(*@command, Str() :$in, IO() :$cwd = $*CWD, :%env = %*ENV --> Str) is export {
@@ -24,8 +26,8 @@ our sub output-of(*@command, Str() :$in, IO() :$cwd = $*CWD, :%env = %*ENV --> S
     my ($out, $err, $exitcode, $signal) = Buf.new, Buf.new;
 
     { CATCH { default {
-          my $err = $cwd.d ?? .message !! "There's no directory $cwd";   # the system's reason can blame the program
-          die X::ProcOutput::Failed.new: :command(@words), :exitcode(-1), :signal(0), :out(''), :$err }}
+          die X::ProcOutput::Failed.new: :command(@words), :exitcode(-1), :signal(0), :out(''),
+              :err($cwd.d ?? .message !! "There's no directory $cwd") }}   # .message can blame the program instead
       react { whenever $proc.stdout(:bin) { $out.append: $_ }
               whenever $proc.stderr(:bin) { $err.append: $_ }
               # (If this block's value were the Proc, some Rakudos would sink it, and a failed one would hang the react)

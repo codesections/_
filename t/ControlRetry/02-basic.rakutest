@@ -96,6 +96,8 @@ subtest "Waiting", {
     { seconds :2attempts, :delay(10), :max-delay(.01) }.is.cmp: '<', 5;
     #| :max-delay(.01) limits the second wait, which :backoff(1000) would make 10 seconds
     { seconds :delay(.01), :max-delay(.01), :backoff(1000) }.is.cmp: '<', 5;
+    #| :backoff(.1) shortens the wait that :max-delay(.5) allowed, not the longer one that :delay asked for
+    { seconds :21attempts, :delay(∞), :max-delay(.5), :backoff(.1) }.is.cmp: '<', 5;
     #| With :delay(0), retry never waits, whatever the :backoff
     { seconds :delay(0), :backoff(10) }.is.cmp: '<', 5;
     #| retry doesn't wait after the last run
