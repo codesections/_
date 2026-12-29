@@ -19,7 +19,7 @@ subtest 'It is the routine around it', {
 }
 
 subtest 'In a multi, it is the proto', {
-    plan 3;
+    plan 4;
     proto fact(|) {{*}}
     multi fact(0)  { 1 }
     multi fact($n) { $n × &_($n - 1) }
@@ -37,6 +37,9 @@ subtest 'In a multi, it is the proto', {
     multi fib($n)    { &_($n - 1) + &_($n - 2) }
     #| Without a proto that is written out, the error names the multi
     { fib(4) }.is.throws(X::_::Unsupported, :multi<fib>);
+    my class D { multi method none($n) { &_ } }
+    #| … or the multi method
+    { D.none(1) }.is.throws(X::_::Unsupported, :multi<none>);
 }
 
 subtest 'In a block inside a routine, it is the routine', {
