@@ -1,49 +1,93 @@
-use Test;
+use _ <&_>, :Test;
 
-my $bench = '-b' ∈ @*ARGS;   # (no MAIN, which t/run-all.raku --language=6.e.PREVIEW wouldn't call)
-my $runs  = 1000;
+plan 5;
 
+subtest 'It is the routine around it', {
+    plan 4;
+    #| So an anonymous sub can call itself
+    { (sub ($a, $b) { $b ?? &_($b, $a % $b) !! $a })(84, 36) }.is(12);
 
-{ use _;
-  sub countdown($seconds) { if $seconds ≥ 0 { "$seconds…", |(&_($seconds - 1)) }
-                            else            { "BLASTOFF!" } }
+    my class C { method fact($n) { $n ≤ 1 ?? 1 !! $n × &_(self, $n - 1) } }
+    #| A method, given its invocant
+    { C.fact(5) }.is(120);
 
-  countdown(5).&is-deeply: <5… 4… 3… 2… 1… 0… BLASTOFF!>,
-                           "Basic sub recurses";
+    sub outer { my &inner = sub { &_ }; (&_, inner, &inner) }
+    #| A routine around another gets itself
+    { outer[0] === &outer }.is.true;
+    #| … and so does the one inside
+    { given outer() { .[1] === .[2] } }.is.true;
 }
 
+subtest 'In a multi, it is the proto', {
+    plan 4;
+    proto fact(|) {{*}}
+    multi fact(0)  { 1 }
+    multi fact($n) { $n × &_($n - 1) }
+    #| So that recursion reaches every candidate
+    { fact(5) }.is(120);
 
-{ use _ <&_>;
-  proto count-up(|){{*}}
-  multi count-up(Int)                            { "Ok, buster, you're in trouble now!" }
-  multi count-up(Int $one-two-three where * ≤ 3) { $one-two-three, |&_($one-two-three + 1)  }
+    my class C { proto method fact(|) {{*}}
+                 multi method fact(0)  { 1 }
+                 multi method fact($n) { $n × &_(self, $n - 1) } }
+    #| In a multi method too
+    { C.fact(5) }.is(120);
 
-  (try count-up(1)).&is-deeply: (1, 2, 3, "Ok, buster, you're in trouble now!"),
-                                           "Basic multi recurses";
+    multi fib(0)     { 0 }
+    multi fib(1)     { 1 }
+    multi fib($n)    { &_($n - 1) + &_($n - 2) }
+    #| Without a proto that is written out, the error names the multi
+    { fib(4) }.is.throws(X::_::Unsupported, :multi<fib>);
+    my class D { multi method none($n) { &_ } }
+    #| … or the multi method
+    { D.none(1) }.is.throws(X::_::Unsupported, :multi<none>);
 }
 
-{ use Self::Recursion;
-  multi fib(0) { 0 }
-  multi fib(1) { 1 }
-  multi fib($n where * > 0) { &_($n-1) + &_($n-2) }
-
-  throws-like {fib 4}, X::_::Unsupported, multi => 'fib', message => /"'fib'"/;
+subtest 'In a block inside a routine, it is the routine', {
+    plan 6;
+    sub in-map($n)  { [$n, |(^$n).map({ &_($_) })] }
+    #| In map
+    { in-map(2) }.is.eqv([2, [0], [1, [0]]]);
+    sub in-for($n)  { my @r = $n; for ^$n -> $i { @r.push: &_($i) }; @r }
+    #| In for
+    { in-for(2) }.is.eqv([2, [0], [1, [0]]]);
+    sub call(&c)    { c }
+    sub passed      { call { call { &_ } } }
+    #| In a block passed to another routine
+    { passed() === &passed }.is.true;
+    sub returned    { -> { &_ } }
+    #| In a block called after the routine has returned
+    { returned()() === &returned }.is.true;
+    sub started     { start { &_ } }
+    #| In another thread
+    { await(started) === &started }.is.true;
+    proto in-multi(|) {{*}}
+    multi in-multi(0)  { 1 }
+    multi in-multi($n) { (^$n).map({ &_($_) }).sum }
+    #| In a block in a multi
+    { in-multi(4) }.is(8);
 }
 
-
-if not $bench {skip "benchmark test (run it with -b)", 1}
-else {
-    use _;
-    my @a;
-    sub simple-fn($n) { @a.push($n);
-                        &_($n - 1) if $n > 0 }
-
-    my $start-time = now;
-    simple-fn($runs);
-    @a.elems.&is: $runs+1, "Deep regression is run the right number of times";
-    (@a.head(3), @a.tail(3)).&is-deeply: (($runs, $runs-1, $runs-2).Seq, (2, 1, 0).Seq),
-                                         "Deep regression returns correct results";
-    diag "Ran $runs calls in &sprintf('%.3f', now - $start-time) seconds";
+subtest 'Outside any routine, it is the pointy block', {   # (a subtest is a block, not a routine)
+    plan 4;
+    #| So the block can call itself
+    { (-> $n { $n ≤ 1 ?? 1 !! $n × &_($n - 1) })(5) }.is(120);
+    # The closure keeps Rakudo from inlining the `if`, whose block is thus between &_ and the pointy block
+    #| … from the block of an `if` as well
+    { (-> $n { if $n > 1 { my &c = { $n }; c() × &_($n - 1) } else { 1 } })(5) }.is(120);
+    #| The closest one, if there are several
+    { (-> $n { (-> $m { &_ === &?BLOCK })(1) })(1) }.is.true;
+    #| Even one without parameters
+    { (-> { &_ === &?BLOCK })() }.is.true;
 }
 
-plan $bench ?? 5 !! 4;
+subtest 'It is unaffected by calls of routines that use it too', {
+    plan 2;
+    sub ping($n) { my &me := &_; $n && pong($n - 1); &me === &?ROUTINE && &_ === &?ROUTINE }
+    sub pong($n) { my &me := &_; $n && ping($n - 1); &me === &?ROUTINE && &_ === &?ROUTINE }
+    #| Before and after the call
+    { ping(5) }.is.true;
+    sub other   { &_ }
+    sub compare { (&_, other) }
+    #| Next to it in a list
+    { compare()[0] === &compare }.is.true;
+}

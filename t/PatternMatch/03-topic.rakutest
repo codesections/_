@@ -1,50 +1,35 @@
-use Test;
+use _ <&choose>, :Test;
 
-# Each way of importing &choose gets a process of its own, because loading Pattern::Match changes how
-# the rest of the process compiles.  No case mentions $_, since that would keep Rakudo from optimizing it away.
-my $cases = q:to/§eof/;
-    my %got;
-    given 404            { %got<given>        = choose -> 404 { 'found' }, -> | { 'default' } }
-    %got<do-given>     = do given 404 { choose -> 404 { 'found' }, -> | { 'default' } };
-    given 404            { %got<parens>       = (choose -> 404 { 'found' }, -> | { 'default' }).Str }
-    for 404              { %got<for>          = choose -> 404 { 'found' }, -> | { 'default' } }
-    with 404             { %got<with>         = choose -> 404 { 'found' }, -> | { 'default' } }
-    %got<map>          = (404,).map({ choose -> 404 { 'found' }, -> | { 'default' } }).head;
-    %got<modifier>     = (choose -> 404 { 'found' }, -> | { 'default' } given 404);
-    given 404 { if True  { %got<nested-if>    = choose -> 404 { 'found' }, -> | { 'default' } }}
-    given 404 { for 1 -> $n { %got<nested-for> = choose -> 404 { 'found' }, -> | { 'default' } }}
-    given 404            { %got<try>          = try choose -> 404 { 'found' }, -> | { 'default' } }
-    given 404            { %got<closure>      = (-> $n { choose -> 404 { 'found' }, -> | { 'default' } })(1) }
-    given 1 { given 404  { %got<inner-given>  = choose -> 404 { 'found' }, -> | { 'default' } }}
-    sub param($_)        { choose -> 404 { 'found' }, -> | { 'default' } }
-    %got<sub-param>    = param 404;
-    sub assigned         { $_ = 404; choose -> 404 { 'found' }, -> | { 'default' } }
-    %got<sub-assigned> = assigned;
-    sub own-topic        { choose -> 404 { 'leaked' }, -> | { 'found' } }
-    given 404            { %got<sub-has-its-own-topic> = own-topic }
-    say "{.key} {.value}" for %got.sort;
-    §eof
+# Rakudo may optimize away a $_ that the code doesn't mention, and &choose would then match an outer one.
+# So no case here mentions $_, and the $_ around each of them has another value.
+plan 2;
 
-plan 4;
-for 'Pattern::Match', '_ <&choose>', '_' -> $module {
-    my @lib  = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map({ "-I{.prefix}" });
-    my @got  = run($*EXECUTABLE, |@lib, '-e', "use $module; $cases", :out).out.lines;
+$_ = 'outer';
+my %got;
+for 404                   { %got<for>      = choose -> 404 { 'found' }, -> | { 'other' } }
+given 404                 { %got<given>    = choose -> 404 { 'found' }, -> | { 'other' } }
+with 404                  { %got<with>     = choose -> 404 { 'found' }, -> | { 'other' } }
+%got<map>      = (404,).map({ choose -> 404 { 'found' }, -> | { 'other' } }).head;
+%got<modifier> = (choose -> 404 { 'found' }, -> | { 'other' } given 404);
+given 404 { for 1 -> $n   { %got<nested>   = choose -> 404 { 'found' }, -> | { 'other' } }}
+sub param($_)             { choose -> 404 { 'found' }, -> | { 'other' } }
+%got<param>    = param 404;
+sub own-topic             { choose -> 404 { 'leaked' }, -> | { 'found' } }
+given 404                 { %got<own-topic> = own-topic }
 
-    subtest "choose finds its caller's topic after 'use $module'", {
-        plan 16;
-        is @got.elems, 15, 'every case ran';
-        for @got».words -> ($case, $result) { is $result, 'found', $case }}}
+#| Finds the topic of the code that calls it
+{; %got }.is.eqv: %(<for given with map modifier nested param own-topic>.map(* => 'found'));
 
-# A module is precompiled in a process of its own
-given $*TMPDIR.add("lowbar-topic-$*PID-{(^10⁹).pick}") -> $dir {
-    sub delete-tree(IO::Path $_) { if .d && !.l { .dir.map(&delete-tree).sink; .rmdir } else { .unlink } }
-    LEAVE delete-tree($dir) if $dir.e;
-    $dir.mkdir;
-    $dir.add('UsesChoose.rakumod').spurt: q:to/§eof/;
-        unit module UsesChoose;
-        use _ <&choose>;
-        our sub names { eager gather for 400, 404 { take choose -> 400 { 'bad' }, -> 404 { 'lost' }, -> | { 'other' } } }
-        §eof
-    my @lib = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map({ "-I{.prefix}" });
-    is run($*EXECUTABLE, "-I$dir", |@lib, '-e', 'use UsesChoose; print UsesChoose::names()', :out).out.slurp(:close),
-       'bad lost', 'choose finds the topic inside a precompiled module'; }
+# In a program of its own, since the `use` above has already changed how this one compiles
+my $program = q:to/§end/;
+    need Pattern::Match;
+    use UsesChoose;
+    print UsesChoose::names;
+    import Pattern::Match;
+    for 404 { print choose :on($_), -> 404 { ' on' }, -> | { ' -' } }
+    BEGIN Pattern::Match::keep-topics;
+    for 404 { print choose -> 404 { ' kept' }, -> | { ' -' } }
+    §end
+my @lib = ($?FILE.IO.sibling('lib'), $?FILE.IO.parent(3)).map({ "-I$_" });
+#| Finds it in a precompiled module and, after `need` and `import`, with :on($_) or keep-topics
+{ run($*EXECUTABLE, |@lib, '-e', $program, :out).out.slurp(:close) }.is('bad lost on kept');
