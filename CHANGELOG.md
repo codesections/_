@@ -33,8 +33,8 @@
   * `Test::Doctest::Markdown`: expected output has to match whole lines: `«4»` no longer matches `42`.
   * `Test::Doctest::Markdown`: a file without any Raku code blocks fails.
   * `Test::Fluent`: a chain without a test at its end, such as `{ 5 }.is;`, dies.
-  * `Test::Fluent`: if the block throws or returns a `Failure`, a test of its result fails, also after
-    `.not`, and the file goes on.
+  * `Test::Fluent`: if the block throws, returns a `Failure` or is left by `next` or `last`, a test of
+    its result fails, also after `.not`, and the file goes on.
   * `Test::Fluent`: a named argument that a method doesn't take is an error.
   * `Text::Paragraphs`: `:!chomp` keeps each paragraph's indentation.
   * `Text::Paragraphs`: `:nl-in`, which did nothing, is now an error.

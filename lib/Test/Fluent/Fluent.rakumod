@@ -1,20 +1,16 @@
 unit module Test::Fluent;
 use Test;
-
-# These don't belong in a test chain; re-exported in _.rakumod
-# (At BEGIN time because Rakudos before 2026.09 can't look up Test::EXPORT::DEFAULT at run time)
+# Not for a test chain; re-exported in _.rakumod  (BEGIN: Rakudos before 2026.09 can't look these up at run time)
 BEGIN OUR::{$_} := Test::EXPORT::DEFAULT::{$_}
     for <&plan &done-testing &subtest &diag &todo &skip &skip-rest &pass &flunk &bail-out &use-ok &eval-dies-ok &eval-lives-ok>;
 
-# `is test-assertion` makes Test report a failure at the line that called the method
-# `*% ()` refuses named arguments, which a method would otherwise ignore
+# `is test-assertion` has a failure reported at the caller's line; `*% ()` refuses named arguments, not ignores them
 class TestBlock {
     has &.block is required;
     has ($.negated, $.description);
     method sink { die "{self!desc: {'…'}}: a chain without a test at its end checks nothing" }
     method not(*% ()) { self.clone: :negated(!$!negated) }
     method described(Str:D(Cool:D) $description, *% ()) { self.clone: :$description }
-
     method true(*% ())          is test-assertion { self!test: {'true'}, $!negated ?? &nok !! &ok }
     method eq(Mu \exp, *% ())   is test-assertion { self!test: {"eq({exp.raku})"}, $!negated ?? &isnt !! &is, exp }
     method like(Mu \exp, *% ()) is test-assertion { self!test: {"like({exp.raku})"}, $!negated ?? &unlike !! &like, exp }
@@ -43,23 +39,27 @@ class TestBlock {
     method fails(Mu \type = Exception, *%matchers) is test-assertion {
         die ".not.fails is ambiguous: use .isn't.isa(Failure)" if $!negated;
         fails-like &!block, type, self!desc({"fails({type.raku})"}), |%matchers }
-
     method !desc(&call) { $!description // ~(&!block.WHY // "is{'.not' if $!negated}.&call()") }
-    # (.self throws a Failure, such as that of 'abc' == 5, which `not` would take for False)
     method !compare(&op, Mu \exp, &call = {"{&op.name}({exp.raku})"}, :$failure-ok) {
-        my &not-op = -> Mu \a, Mu \b { not op(a, b).self } but role { method name { "not &op.name()" } }
-        self!test: &call, &cmp-ok, $!negated ?? &not-op !! &op, exp, :$failure-ok }
+        my \name = $!negated ?? "not &op.name()" !! &op.name;
+        my &checked = -> Mu \a, Mu \b { check my \got = op(a, b); $!negated ?? not got !! got }
+        self!test: &call, &cmp-ok, &checked but role { method name { name } }, exp, :$failure-ok }
     # Every test of the block's value is made here; it fails, negated or not, if the block gave no value
     method !test(&call, &test, :$failure-ok, |expected) {
         my sub outcome {
+            CONTROL { when CX::Next | CX::Last { die "the block was left by a `next` or `last`" }}
             my \got = &!block();
-            if got.WHAT =:= Failure && !$failure-ok { got.handled = False; got.self }   # throws its exception
+            check got unless $failure-ok;
             test got, |expected, self!desc: &call }
-        (try outcome) // do {
-            flunk self!desc: &call;
-            diag $!.gist.lines.toggle(!*.contains: '(Test::Fluent)').join("\n");
-            False }}
+        (try outcome) // do { diag $!.gist.lines.toggle(!*.contains: '(Test::Fluent)').join("\n");
+                              flunk self!desc: &call }}   # (last, since it may end the program)
 }
+# Throws a Failure, also one inside a Junction, which `not` would take for False
+multi check(Failure:D $_) { .handled = False; .self }
+multi check(Junction:D \all) { my $error;
+                               (sub ($one) { try check $one; $error //= $! })(all);   # called for each value
+                               .rethrow with $error }
+multi check(Mu) { }
 sub cached(Mu \obj) { obj.WHAT =:= Seq && obj.DEFINITE ?? obj.cache !! obj }   # (~~ would look inside a Junction)
 use MONKEY-TYPING;
 augment class Block {

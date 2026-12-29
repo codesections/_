@@ -96,11 +96,16 @@ contraction of `.is.not`.
 `.not` doesn't work with `.approx`, `.throws` or `.fails`; the error says what to write instead.  A
 chain without a test at its end, such as `{ 1 }.is;`, is an error too.
 
-If the block throws, or returns a `Failure`, it has no result.  Every test of the result then fails,
+If the block throws, returns a `Failure` (or a `Junction` with one in it), or is left by a `next` or
+`last`, it has no result.  Every test of the result then fails,
 even after `.not`, and shows the exception; the rest of the file still runs.  So
 `{ 'missing'.IO.d }.isn't.true` fails, because `.d` returns a `Failure` when there is no such path; if
 that is what you expect, use `.fails`, or `{ so 'missing'.IO.d }`.  The one exception is
 `.isa(Failure)`.
+
+What `Test::Fluent` can't see is a `return` in the block: that leaves the routine around it, and the
+test with it, without a word.  So do `next` and `last` in a test of the block itself, such as `.dies`
+or `.throws`.  A `plan` notices the missing test; `done-testing` doesn't.
 
 Two things to watch out for.  Begin the chain on the line of the block's `}`.  Raku ends a statement
 at a `}` that ends a line, so a next line that begins with `.is` is called on `$_`, not on your block,
