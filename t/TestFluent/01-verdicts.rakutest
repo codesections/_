@@ -13,6 +13,7 @@ my $setup = q:to/END/;
     role Tagged { }
     class Thing does Tagged { method tag { } }
     class Child is Thing { }
+    class NoBool { method Bool { die 'no Bool' }; method size { 3 } }
     class Unprintable { method raku { die 'no .raku' } }
     sub failing { fail X::Mine.new }
     sub throws-here { die 'it threw' }
@@ -90,6 +91,7 @@ my $table = q:to/END/;
     ok      { X::Mine.new.throw }.is  .throws  .throws(X::Mine)  .throws(X::Mine, :message(/mine/))
     not ok  { X::Mine.new.throw }.is  .throws(X::AdHoc)  .throws(X::Mine, :message(/other/))
     not ok  { failing }.is  .throws  .throws(X::Mine)
+    not ok  { failing() | 1 }.is  .throws
     not ok  { 5 }.is  .throws
 
     # .fails passes for a returned Failure of the type, if the matchers match
@@ -121,6 +123,12 @@ my $table = q:to/END/;
     yes      { 5|6 }.is  .true  .eq(6)  .cmp('==', 6)
     neither  { any(failing, failing) }.is  .true  .eq(5)  .eqv(5)  .cmp('==', 5)  .isa(Str)
     neither  { none(5, 6 & failing) }.is  .true  .eq(5)
+
+    # Every Failure in a Junction is handled, or it would warn later
+    not ok, ok  my @f = failing, failing; { any(1 | @f[0], 1 | @f[1]) }.is.eq(1); { @f[0].handled && @f[1].handled }.is.true
+
+    # The values of a Junction needn't have a truth value
+    yes  { any(NoBool.new, NoBool.new) }.is  .cmp({ $^a.size == $^b }, 3)
 
     # A block that `next` or `last` leaves fails, and the loop goes on
     not ok, not ok, ok  for 1, 2, 3 -> $n { { $n < 3 ?? skips() !! $n }.isn't.eq(5) }
@@ -199,6 +207,9 @@ my $table = q:to/END/;
     # The expected value is not turned into text, which can be slow or impossible, if a comment describes the test
     ok - from a comment  my $it = Unprintable.new; #|(from a comment) { $it }.is.eqv($it)
 
+    # A function without a name is described as one
+    ok - is.cmp("a function", 5)  { 4 }.is.cmp(* < *, 5)
+
     # .described can describe a test at run time
     ok - n is 2, not ok - n is 3  for 2, 3 -> $n { { $n }.is.described("n is $n").eq(2) }
 
@@ -256,7 +267,7 @@ for 'throws-here' => 'it threw', 'fails-here' => 'it failed' -> (:key($sub), :va
     like @printed[@cases.first(*<code>.contains("\{ $sub }"), :k)], / $message \n \N* "$sub at -e line" /,
         "a test whose block calls $sub shows its message, '$message', and then a line with '$sub at -e line'" }
 
-like printed-by('use _ :Test; { die "it threw" }.is.eq(5)', :die-on-fail(1)), /'it threw'/,
-    'the exception is shown also when RAKU_TEST_DIE_ON_FAIL ends the program at that test';
+like printed-by('use _ :Test; { die "it threw" }.is.eq(5)', :die-on-fail(1)), /'not ok' .* 'it threw'/,
+    'the exception is shown after its test, also when RAKU_TEST_DIE_ON_FAIL ends the program at that test';
 
 eval-lives-ok 'use _ :Test; use Test; &plan', '`use Test` can come after `use _ :Test`';
