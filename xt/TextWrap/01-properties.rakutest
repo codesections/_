@@ -21,7 +21,7 @@ subtest "Random words with single spaces (LOWBAR_SEED=$seed)", {
                           else                                             { @lines.push: $_ }}
         @lines.join("\n") }
 
-    test-all (^200).map({ \(@words.grep(/\w\w | \W\W/).roll(12).join(' '), :length((1..30).pick)) }),
+    test-all (^200).map({ \(@words.roll(12).join(' '), :length((1..30).pick)) }),
         "fills each line with as many words as fit", got => { wrap-words(|$_) }, expected => { greedy(|$_) };
 }
 

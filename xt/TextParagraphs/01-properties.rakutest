@@ -20,11 +20,11 @@ sub test-properties(@texts) {
     test-all @texts, "paragraphs have the words of the text",
         got => { paragraphs($_).join("\n").words.List }, expected => { .words.List };
     test-all @texts, "paragraphs don't end in whitespace, and aren't empty",
-        got => { paragraphs($_).grep(/\s $ | ^ $/).List }, expected => { () };
+        got => { paragraphs($_).grep(/\s $ | ^ $/).eager.List }, expected => { () };
     test-all @texts, "paragraphs with :limit(2) are the first two",
-        got => { paragraphs($_, :limit(2)).List }, expected => { paragraphs($_).head(2).List } }
+        got => { paragraphs($_, :limit(2)).eager.List }, expected => { paragraphs($_).head(2).eager.List } }
 
 #| Tests one text: the first for which the property doesn't hold, if there is any
 sub test-all(@texts, $property, :&got, :&expected) is test-assertion {
-    my $text = @texts.first({ (try got($_)) !eqv expected($_) }) // @texts.head;
-    { got($text) }.is.described("$property: $text.raku()").eqv(expected($text)) }
+    my $text = @texts.first({ (try got($_)) !eqv (try expected($_)) }) // @texts.head;
+    { got($text) }.is.described("$property: $text.raku()").eqv(try expected($text)) }
