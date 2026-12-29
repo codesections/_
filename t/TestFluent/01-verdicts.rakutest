@@ -18,6 +18,7 @@ my $setup = q:to/END/;
     sub throws-here { die 'it threw' }
     sub fails-here { fail 'it failed' }
     sub skips { next }
+    sub run-case(&code) { CATCH { default { say 'dies'; say .message }}; say '=='; code }
     END
 
 # A line begins with what has to come: `ok`, `not ok` or `dies`, with the test's description where that matters, or
@@ -219,8 +220,7 @@ sub printed-by(Str $program, :$die-on-fail = '') {
     run($*EXECUTABLE, "-I{$?FILE.IO.parent(3)}", '-e', $program, :out, :merge,
         :env(%*ENV, :RAKU_TEST_DIE_ON_FAIL($die-on-fail))).out.slurp(:close) }
 
-my $printed = printed-by $setup ~ @cases.map({
-    "say '=='; \{ $_<code>; CATCH \{ default \{ say 'dies'; say .message }}; Nil };\n" }).join;
+my $printed = printed-by $setup ~ @cases.map({ "run-case \{ $_<code>; Nil };\n" }).join;
 my @printed = $printed.split(/^^ '==' \n/).skip;
 plan @cases + 7;
 
