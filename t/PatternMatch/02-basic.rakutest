@@ -28,13 +28,16 @@ subtest 'Runs the first branch that matches the topic', {
 sub bound(Mu \topic, &branch) { choose :on(topic), &branch, -> | { 'no match' } }
 
 subtest "The topic's elements become the arguments", {
-    plan 21;
+    plan 22;
     #| Not one argument, for a list
     { bound (1, 2), -> @list { @list } }.is('no match');
     #| All in a slurpy
     { bound (1, 2), -> *@list { @list } }.is.eqv([1, 2]);
     #| Array
     { bound [1, 2], -> $a, $b { "$a $b" } }.is('1 2');
+    my @shaped[2;2] = (1, 2), (3, 4);
+    #| Array with two dimensions, by its values
+    { bound @shaped, -> *@a { "@a[]" } }.is('1 2 3 4');
     #| Seq, which can be read only once
     { bound (1, 2).map(* + 1), -> $a, $b { "$a $b" } }.is('2 3');
     #| Range
@@ -110,11 +113,13 @@ subtest 'What happens in a branch reaches the caller', {
 }
 
 subtest 'Errors', {
-    plan 3;
+    plan 4;
     my @branches = -> 400 { }, -> $, 404 { };
     #| Without a match, the error has the arguments and all the branches
     { choose :on((2, 3).map(* + 1)), |@branches }.is.throws: X::PatternMatch::NoMatch,
         :capture(\(3, 4)), :branches({ .elems == 2 && .[0] === @branches[0] && .[1] === @branches[1] });
+    #| Its message shows them all, so that a branch lost to a missing comma is noticed
+    { try choose :on(418), -> 400 { }, -> 404 { }; $!.message.comb(/4\d\d/).unique.sort }.is('400 404 418');
     #| A branch that is no block
     { choose :on(1), -> 1 { }, 42 }.is.throws(X::TypeCheck, :operation<&choose>, :got(42));
 

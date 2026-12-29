@@ -9,7 +9,7 @@ sub refuses(*@branches) {
 }
 
 subtest 'Refuses a branch that a prior one shadows', {
-    plan 9;
+    plan 11;
     #| By a default
     { refuses -> | { }, -> 404 { } }.is.true;
     #| By the same literal
@@ -18,6 +18,10 @@ subtest 'Refuses a branch that a prior one shadows', {
     { refuses -> Int $ { }, -> Int $ where 5 { } }.is.true;
     #| By a role that its type does
     { refuses -> Numeric $ { }, -> Int $ { } }.is.true;
+    #| By the same type object
+    { refuses -> Int:U $ { }, -> Int:U $ { } }.is.true;
+    #| By its type, which takes values and type objects alike
+    { refuses -> Int $ { }, -> Int:D $ { } }.is.true;
     #| By a branch that is not the one directly before it
     { refuses -> Int $ { }, -> Str $ { }, -> 5 { } }.is.true;
     #| By an optional positional
@@ -37,7 +41,7 @@ my (&prior, &shadowed) = -> Int $ { }, -> 5 { };
 
 # A wrong error here would make a correct program unusable.  Each of these topics gets to the second branch.
 subtest 'Runs a branch that only looks shadowed', {
-    plan 22;
+    plan 24;
     #| After another literal
     { choose :on(-2), -> -1 { 1 }, -> -2 { 2 } }.is(2);
     #| After a literal of its type
@@ -46,6 +50,10 @@ subtest 'Runs a branch that only looks shadowed', {
     { choose :on('q'), -> Str $ where *.chars == 0 { 1 }, -> Str $ { 2 } }.is(2);
     #| After a capture with a `where` clause
     { choose :on((1, 2)), -> |c where c.elems > 2 { 1 }, -> $a, $b { 2 } }.is(2);
+    #| After a slurpy list with a `where` clause
+    { choose :on((1, 2)), -> *@a where .elems > 2 { 1 }, -> $a, $b { 2 } }.is(2);
+    #| After a slurpy hash with a `where` clause
+    { choose :on((:1a)), -> *%h where .elems > 1 { 1 }, -> :$a! { 2 } }.is(2);
     #| After a capture with a sub-signature
     { choose :on((1,)), -> | ($a, $b) { 1 }, -> $a { 2 } }.is(2);
     #| After a destructuring whose parts are optional
