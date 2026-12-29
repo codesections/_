@@ -1,0 +1,140 @@
+use Test;
+
+# An assertion that can't fail is worthless.  This program makes many, right ones and wrong ones, and prints what
+# each has to give: `ok`, `not ok` or `dies`.  It is a child, since a failure here would fail this file.
+my $program = q:to/END/;
+    use Test;
+    use _ :Test;   # both export &plan, &skip and others
+    plan *;
+
+    #| Try each test after `.is` and after `.isn't`
+    sub check($line, $expected, &block, @tests) {
+        for @tests -> &test {
+            say "== $line: $expected";
+            for &block.is, &block.isn't -> $chain { verdict { test($chain); Nil } }}}
+    sub holds(    &block, *@tests) { check callframe(1).line, 'ok, not ok',   &block, @tests }
+    sub not-so(   &block, *@tests) { check callframe(1).line, 'not ok, ok',   &block, @tests }
+    # .isn't has no clear meaning for .approx, .throws and .fails
+    sub is-only(  &block, *@tests) { check callframe(1).line, 'ok, dies',     &block, @tests }
+    sub isn't-but(&block, *@tests) { check callframe(1).line, 'not ok, dies', &block, @tests }
+    sub refuses(  &block, *@tests) { check callframe(1).line, 'dies, dies',   &block, @tests }
+    sub gives($expected, &case)    { say '== ' ~ callframe(1).line ~ ": $expected"; verdict &case }
+    sub verdict(&case)             { CATCH { default { say 'dies' } }; case }
+
+    class X::Mine is Exception { method message { 'mine!' } }
+    role Tagged { }
+    class Thing does Tagged { method tag { } }
+    class Child is Thing { }
+    class Unprintable { method raku { die 'no .raku' } }
+    sub failing { fail X::Mine.new }
+
+    holds  { 5 },                 { .true }, { .ok }, { .eq(5) }, { .eq(4|5) };
+    not-so { 5 },                 { .eq(6) }, { .eq(3|4) };
+    holds  { Str },               { .eq(Str) };
+    not-so { 0 },                 { .true }, { .ok };
+    holds  { 'abc' },             { .like(/b/) };
+    not-so { 'abc' },             { .like(/x/) };
+
+    holds  { [1, 2] },            { .eqv([1, 2]) }, { .deeply([1, 2]) };
+    not-so { [1, 2] },            { .eqv([1, 3]) }, { .eqv((1, 2)) }, { .deeply((1, 2)) };
+    holds  { (1, 2).map(* + 1) }, { .eqv((2, 3)) };
+    holds  { (2, 3) },            { .eqv((1, 2).map(* + 1)) };
+    holds  { Nil },               { .eqv(Nil) };
+    not-so { Nil },               { .eqv(Any) };
+    not-so { 5 },                 { .eqv('5') }, { .eqv(none(5, 6)) }, { .deeply(none(5, 6)) };   # (one object)
+
+    holds  { 5 },                 { .cmp('<', 6) }, { .cmp('~~', Int) }, { .cmp(&[>], 4) }, { .cmp(* + 1 == *, 6) };
+    not-so { 5 },                 { .cmp('<', 5) }, { .cmp('≅', 5.1) },  { .cmp(&[>], 5) }, { .cmp(* + 1 == *, 5) };
+
+    holds  { 5 },                 { .isa(Int) }, { .isa('Int') }, { .isa(Mu) };
+    not-so { 5 },                 { .isa(Str) }, { .isa('Str') }, { .isa(Failure) }, { .does(Tagged) }, { .can('tag') };
+    not-so { 1|2 },               { .isa(Int) };
+    holds  { Child },             { .isa(Thing) }, { .isa('Thing') }, { .does(Tagged) }, { .can('tag') };
+
+    holds  { die 'x' },           { .dies };
+    not-so { die 'x' },           { .lives };
+    holds  { 5 },                 { .lives };
+    not-so { 5 },                 { .dies };
+    holds  { failing },           { .dies }, { .isa(Failure) };
+    not-so { failing },           { .lives };
+
+    is-only   { 1 / 3 },             { .approx(0.33333333) };
+    is-only   { 5 },                 { .approx(5.1, :abs-tol(.2)) }, { .approx(5.1, :rel-tol(.1)) };
+    isn't-but { 5 },                 { .approx(5.1) }, { .approx(5.1, :abs-tol(.01)) }, { .approx(5.1, :rel-tol(.001)) };
+    is-only   { X::Mine.new.throw }, { .throws }, { .throws(X::Mine) }, { .throws(X::Mine, :message(/mine/)) };
+    isn't-but { X::Mine.new.throw }, { .throws(X::AdHoc) }, { .throws(X::Mine, :message(/other/)) }, { .fails };
+    is-only   { failing },           { .fails }, { .fails(X::Mine) }, { .fails(X::Mine, :message(/mine/)) };
+    isn't-but { failing },           { .fails(X::AdHoc) }, { .fails(X::Mine, :message(/other/)) };
+    isn't-but { 5 },                 { .throws }, { .fails };
+
+    # A result that could not be computed proves nothing, not even that it isn't 5
+    refuses { die 'x' }, { .true }, { .ok }, { .eq(5) }, { .like(/5/) }, { .eqv(5) }, { .deeply(5) }, { .cmp('==', 5) };
+    refuses { die 'x' }, { .isa(Str) }, { .isa('Str') }, { .does(Tagged) }, { .can('tag') };
+    # A chain without a test at its end checks nothing
+    refuses { 5 }, { .self }, { .not };
+    # A named argument that would be ignored looks like a check that passed
+    refuses { 5 }, { .true(:message(/x/)) }, { .ok(:message(/x/)) }, { .dies(:message(/x/)) }, { .lives(:message(/x/)) };
+    refuses { 5 }, { .eq(5, :message(/x/)) }, { .like(/5/, :message(/x/)) }, { .cmp('==', 5, :message(/x/)) };
+    refuses { 5 }, { .eqv(5, :message(/x/)) }, { .deeply(5, :message(/x/)) }, { .approx(5, :tolerance(1)) };
+    refuses { 5 }, { .isa(Int, :message(/x/)) }, { .does(Real, :message(/x/)) }, { .can('abs', :message(/x/)) };
+    # … and one of the wrong kind would never match
+    refuses { 5 }, { .does('Real') }, { .does(5) }, { .isa(5) }, { .cmp('no-such-op', 5) };
+    gives 'ok', { { { 5 }.is.cmp('no-such-op', 5) }.is.throws(Exception, :message(/'no-such-op'/)) };
+
+    # .is(…) is short for .is.eq(…)
+    gives 'ok',     { { 5 }.is(5) };
+    gives 'not ok', { { 5 }.is(6) };
+    gives 'ok',     { { 5 }.isn't(6) };
+    gives 'not ok', { { 5 }.isn't(5) };
+    gives 'ok',     { {; (a => 1) }.is((a => 1)) };
+    gives 'dies',   { { 5 }.is(a => 1) };
+    gives 'dies',   { { 5 }.isn't(a => 1) };
+    gives 'dies',   { { 5 }.is(5, :message(/x/)) };
+    gives 'dies',   { { 5 }.isn't(6, :message(/x/)) };
+
+    gives 'ok',     { { 5 }.is.not.eq(6) };
+    gives 'not ok', { { 5 }.is.not.not.eq(6) };
+    gives 'not ok', { my $chain = { 5 }.is; my $not = $chain.not; $chain.eq(6) };   # .not leaves $chain as it was
+
+    # A test runs the block once, and the beginning of a chain does not run it
+    gives 'ok',     { my $n = 0; my $chain = { ++$n }.is; { $n }.is(0) };
+    gives 'ok',     { my $n = 0; { ++$n }.is(1) };
+    gives 'ok',     { my $n = 0; { ++$n }.is.eqv(1) };
+    gives 'ok',     { my $n = 0; { ++$n }.is.cmp('==', 1) };
+    gives 'ok',     { my $n = 0; { die if $n++ }.is.lives };
+    gives 'ok',     { { Block.^name }.is('Block') };                                # though augmented
+
+    gives 'ok - is.cmp("<", 10)',         { { 7 }.is.cmp('<', 10) };
+    gives 'not ok - is.not.cmp("<", 10)', { { 7 }.isn't.cmp('<', 10) };
+    gives 'not ok - from a comment',      { #|(from a comment) { 5 }.is(6) };
+    # The expected value is not shown then, which could be slow, or impossible
+    gives 'ok - described',               { my $it = Unprintable.new; #|(described) { $it }.is.eqv($it) };
+    END
+
+my $proc        = run $*EXECUTABLE, "-I{$?FILE.IO.parent(3)}", '-e', $program, :out, :err;
+my $diagnostics = start $proc.err.slurp(:close);   # together with .out, or the child waits for a reader
+my @checks      = $proc.out.slurp(:close).split(/^^ '== '/).skip;
+$diagnostics   .= result;
+
+my @source   = $program.lines;
+my @expected = @source.keys.grep({ @source[$_] ~~ /^ [holds | not\-so | is\-only | isn\'t\-but | refuses | gives] » / });
+plan 3 + @expected;
+
+is-deeply @checks».split(':', 2)».[0]».Int.unique.List, @expected.map(* + 1).List, 'every line runs'
+    or diag $diagnostics.substr(0, 1000);
+
+my @failed;
+for @expected -> $i {
+    my @theirs = @checks.grep(*.starts-with("{$i + 1}: "));
+    my @wrong  = gather for @theirs.kv -> $n, $check {
+        my ($expected, @tap) = $check.lines;
+        $expected.=subst(/^ \d+ ': '/);
+        my $got = @tap.grep(/^ ['not ']? 'ok ' | ^ dies $/)».subst(/' ' \d+/).join(', ');
+        $got.=subst(/' - ' .*? <?before ', ' [not | ok | dies] | $>/, '', :g) if !$expected.contains(' - ');
+        @failed.push($i + 1) if $got.contains('not ok');
+        take "test {$n + 1}: $got, not $expected" if $got ne $expected }
+    is @wrong.join("\n"), '', @source[$i].trim }
+
+is-deeply @failed.grep({ !$diagnostics.contains("at -e line $_\n") }).List, (), 'each failure is reported at its own line';
+
+eval-lives-ok 'use _ :Test; use Test; plan *', 'use Test can come after use _ :Test';
