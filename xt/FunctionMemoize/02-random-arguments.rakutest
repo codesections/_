@@ -26,7 +26,8 @@ my &f       = memoize -> |call { @runs.push: call; call.raku };
 my @calls   = random-call() xx 800;
 my @results = @calls.map: { f |$_ };
 
-{ (@calls».raku Z=> @results).grep({ .key ne .value }).head(1) }.is
-    .described("No call gets the result of another (shown: the call => the other; LOWBAR_SEED=$seed)").eqv: ();
+my $wrong = (@calls».raku Z=> @results).first: { .key ne .value };
+{ $wrong ?? "$wrong.key() got the result of $wrong.value()" !! 'none' }.is
+    .described("No call gets the result of another (LOWBAR_SEED=$seed)").eq: 'none';
 { @runs.repeated(:with(&[eqv])).head(1) }.is
     .described("The function runs once for eqv arguments (shown: some that ran twice, LOWBAR_SEED=$seed)").eqv: ();
