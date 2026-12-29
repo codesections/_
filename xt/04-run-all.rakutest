@@ -1,0 +1,85 @@
+use Test;
+
+# Runs a copy of run-all.raku in a project of its own, which has these test files in t/ and xt/.
+my %good =
+    'planned'            => 'use Test; plan 2; ok 1; ok 1',
+    'subtest'            => 'use Test; plan 1; subtest "s", { plan 2; ok 1; ok 1 }',
+    'todo'               => 'use Test; plan 2; todo "later"; ok 0; ok 1, "not ok 3"',
+    'skip'               => 'use Test; plan 2; skip "no network"; ok 1',
+    'skip-all'           => 'use Test; plan skip-all => "no network"; ok 0',
+    'uses-lib'           => 'use Test; use Only::Here; plan 1; ok only-here',
+    'noisy'              => 'use Test; plan 1; note "a warning"; say "ok, then"; ok 1',
+    'below/below/nested' => 'use Test; plan 1; ok 1';
+my %bad =
+    'in-subtest'         => 'use Test; plan 1; subtest "s", { plan 2; ok 1, "good-inner"; ok 0, "bad-inner" }',
+    'todo-and-bad'       => 'use Test; plan 2; todo "later"; ok 0; ok 0',
+    'todo-in-name'       => 'use Test; plan 1; ok 0, "# TODO"; exit',
+    'status-0'           => 'use Test; plan 3; ok 0; ok 1; ok 1; exit 0',
+    'only-stdout'        => 'say "1..1\nnot ok 1 - bad-stdout"',
+    'values'             => 'use Test; plan 2; ok 1, "good-name"; is "came", "wanted", "bad-name"',
+    'huge'               => 'use Test; plan 2; is "a" x 1_000_000, "b"; is "a\n" x 100_000, "b"',
+    'stopped'            => 'use Test; plan 3; ok 1; sub tool { say "last-words"; exit }; tool; ok 1; ok 1',
+    'stopped-no-plan'    => 'use Test; ok 1; exit; done-testing',
+    'stopped-in-subtest' => 'use Test; plan 1; subtest "s", { ok 0; exit }',
+    'looks-like-tap'     => 'use Test; plan 2; ok 1; say "ok 2 of these"; exit',
+    'other-numbers'      => 'use Test; plan 2; ok 1; say "ok 7 - of these"; exit',
+    'too-many'           => 'use Test; plan 1; ok 1; ok 1; exit 0',
+    'status-3'           => 'use Test; plan 1; ok 1; exit 3',
+    'plan-0'             => 'use Test; plan 0',
+    'bail-out'           => 'use Test; plan 2; ok 1; bail-out "no use"',
+    'dies'               => 'use Test; plan 2; ok 1; die "died-of-this"',
+    'no-compile'         => 'use Test; plan 1; ok $undeclared',
+    'empty'              => '',
+    'below/below/deep'   => 'use Test; plan 1; ok 0',
+    # After the last test, so that nothing but the signal shows it
+    |('killed'           => 'use Test; plan 1; ok 1; run "kill", "-9", ~$*PID; sleep 60' if !$*DISTRO.is-win);
+
+my $root = $*TMPDIR.add("lowbar-test-$*PID-{(^10⁹).pick}");
+sub delete-tree(IO::Path $_) { if .d && !.l { .dir.map(&delete-tree).sink; .rmdir } else { .unlink } }
+END delete-tree($root) if $root && $root.e;
+
+sub create(Str $path, Str $text) { given $root.add($path) { .parent.mkdir; .spurt($text) }}
+create "t/good/$_.rakutest", %good{$_} for %good.keys;
+create "xt/bad/$_.rakutest", %bad{$_}  for %bad.keys;
+create 't/language/is-6e.rakutest', 'use Test; plan 1; ok CORE::<&snitch>:exists';
+create 'none/x.raku', 'say 1';
+create 'META6.json', '{ "name": "Only::Here", "provides": { "Only::Here": "lib/Only/Here.rakumod" } }';
+create 'lib/Only/Here.rakumod', 'unit module Only::Here; sub only-here is export { True }';
+create 't/run-all.raku', $?FILE.IO.parent(2).add('t/run-all.raku').slurp;
+
+#| The exit status and the output of a run
+sub run-all(*@args) {
+    my $proc = run $*EXECUTABLE, 't/run-all.raku', '--jobs=3', |@args, :cwd($root), :out, :merge;
+    my $out  = $proc.out.slurp(:close);
+    $proc.exitcode, $out }
+#| The files that some output names, without their directories
+sub named(Str $output) { $output.comb(/<[\w-]>+ <before '.rakutest'>/).unique.sort.List }
+
+plan 9;
+
+subtest 'A run of everything, some of it bad', {
+    plan 6;
+    my ($status, $output) = run-all;
+    isnt $status, 0, 'fails';
+    is-deeply named($output), (|%bad.keys.map(*.IO.basename), 'is-6e').sort.List, 'names the bad files only';
+    my @shown = <bad-inner bad-stdout bad-name wanted came last-words died-of-this $undeclared>;
+    is-deeply @shown.grep({ !$output.contains($_) }).List, (),
+              'shows the names of failed tests, both values, and the end of a file that stopped';
+    is-deeply <good-name good-inner>.grep({ $output.contains($_) }).List, (), '… but no passed test beside them';
+    cmp-ok $output.chars, '<', 30_000, 'cuts huge values';
+    cmp-ok $output.lines.elems, '<', 400, '… and long ones' }
+
+subtest 'A run of good files', {
+    plan 2;
+    my ($status, $output) = run-all 't/good';
+    is $status, 0,             'passes' or diag $output;
+    is $output.lines.elems, 1, 'prints one line' or diag $output }
+
+is run-all('--language=6.e.PREVIEW', 't/language', 't/good')[0], 0, '--language sets the version of Raku';
+is run-all('t/good/planned.rakutest')[0], 0, 'One file can be named';
+isnt run-all('t/good', 'xt/bad/empty.rakutest')[0], 0, 'A bad file beside a good directory fails';
+isnt run-all('t/good', 't/god')[0],  0, 'A path that does not exist fails, also beside one that does';
+isnt run-all('t/good', 'none')[0],   0, '… and so does a directory without test files';
+isnt run-all('t/good', 'none/x.raku')[0], 0, '… and a file that is no test';
+$root.add('xt').rename($root.add('moved'));
+isnt run-all()[0], 0, 'A missing xt/ fails';
