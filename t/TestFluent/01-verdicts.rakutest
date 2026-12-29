@@ -111,7 +111,8 @@ my $program = q:to/END/;
     gives 'ok - described',               { my $it = Unprintable.new; #|(described) { $it }.is.eqv($it) };
     END
 
-my $proc        = run $*EXECUTABLE, "-I{$?FILE.IO.parent(3)}", '-e', $program, :out, :err;
+my $proc        = run $*EXECUTABLE, "-I{$?FILE.IO.parent(3)}", '-e', $program, :out, :err,
+                      :env(%*ENV, :RAKU_TEST_DIE_ON_FAIL(''));   # it would end at the first `not ok`
 my $diagnostics = start $proc.err.slurp(:close);   # together with .out, or the child waits for a reader
 my @checks      = $proc.out.slurp(:close).split(/^^ '== '/).skip;
 $diagnostics   .= result;
