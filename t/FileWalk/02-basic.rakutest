@@ -48,8 +48,8 @@ subtest “A :test or :skip that is a string, a list or a set”, {
 subtest “The start”, {
     #| The default is the current directory
     { indir $root, { find-files(:skip(*.d))».Str } }.is.eqv(<.hidden a.md b.txt sub.txt>);
-    #| A relative start gives relative paths
-    { indir $root, { find-files(‘z’)».Str } }.is.eqv(($*SPEC.catfile(‘z’, ‘e.txt’),));
+    #| A relative start gives relative paths, which are read here after the current directory has changed back
+    { (indir $root, { find-files(‘z’) })».Str }.is.eqv(($*SPEC.catfile(‘z’, ‘e.txt’),));
     #| A start that is missing is refused at the call
     { find-files($root.add: ‘missing’).^name }.is.throws(X::IO::Dir, path => $root.add(‘missing’).absolute);
     #| … and so is one that is a file
@@ -61,8 +61,8 @@ subtest “A regex sees the whole path, and so the start too”, {
         indir $root, { find-files($start, |options)».Str.map(*.subst(‘\\’, ‘/’, :g)).List } }
     #| :skip(/sub/) leaves out all that is in a start with that name
     { found-from ‘sub’, :skip(/sub/) }.is.eqv(());
-    #| … and :test(/sub/) finds all of it, directories too
-    { found-from ‘sub’, :test(/sub/) }.is.eqv(<sub/c.txt sub/deep sub/deep/d.txt>) }
+    #| … and :test(/^ sub/) finds all of it, directories too: the path begins with the start, as it was passed
+    { found-from ‘sub’, :test(/^ sub/) }.is.eqv(<sub/c.txt sub/deep sub/deep/d.txt>) }
 
 subtest “Laziness”, {
     my $tested = 0;
