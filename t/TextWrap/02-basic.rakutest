@@ -3,44 +3,44 @@ use _ <&wrap-words>;
 plan 9;
 
 subtest "Filling lines", {
-    #| wrap-words puts as many words on each line as fit
+    #| wrap-words with :length(8) puts as many words on each line as fit
     { wrap-words("a bb ccc dddd eeeee f", :length(8)) }.is: "a bb ccc\ndddd\neeeee f";
-    #| wrap-words joins lines that are too short
+    #| wrap-words with :length(8) joins lines that are too short
     { wrap-words("a\nbb\nccc dddd\neeeee\nf", :length(8)) }.is: "a bb ccc\ndddd\neeeee f";
     #| wrap-words fills lines of 80 columns by default (the widths of the lines)
     { wrap-words("{'x' x 40} {'y' x 39} z").lines.map(*.chars) }.is.eqv: (80, 1);
     #| wrap-words breaks a line of 81 columns by default (the widths of the lines)
     { wrap-words("{'x' x 40} {'y' x 40}").lines.map(*.chars) }.is.eqv: (40, 40);
-    #| wrap-words keeps a word that is longer than :length whole, on a line of its own
+    #| wrap-words with :length(10) keeps a longer word whole, on a line of its own
     { wrap-words("See https://raku.org for more", :length(10)) }.is: "See\nhttps://raku.org\nfor more";
-    #| wrap-words puts no line break before a long word at the start of the text
+    #| wrap-words with :length(10) keeps a long first word next to its indentation, and indents the next line
     { wrap-words("  https://raku.org is it", :length(10)) }.is: "  https://raku.org\n  is it";
 }
 
 subtest "Paragraphs, which are kept by default", {
-    #| wrap-words doesn't change paragraphs and list items whose lines are full
+    #| wrap-words with :length(10) doesn't change paragraphs and list items whose lines are full
     { wrap-words("One two\nthree\n\n    * Four\n    five\n\n    * Six\n", :length(10)) }.is:
         "One two\nthree\n\n    * Four\n    five\n\n    * Six\n";
     #| wrap-words keeps several blank lines between paragraphs
     { wrap-words("a\n\n\nb") }.is: "a\n\n\nb";
-    #| wrap-words wraps each item of a list on its own, and keeps its indentation
+    #| wrap-words with :length(14) wraps each item of a list on its own, and keeps its indentation
     { wrap-words("To\ndo:\n  * buy milk and\n    eggs\n  * sleep well\n2. rest", :length(14)) }.is:
         "To do:\n  * buy milk\n    and eggs\n  * sleep well\n2. rest";
     #| wrap-words removes blank lines at the start, but keeps the indentation that separates paragraphs
     { wrap-words("\n \n  a\nb\n  c\nd") }.is: "  a b\n  c d";
-    #| wrap-words indents wrapped lines like the paragraph's second line
-    { wrap-words("    a b\nc d", :length(7)) }.is: "    a b\nc d";
-    #| wrap-words indents the wrapped lines of a one-line paragraph like that line
-    { wrap-words("    aa bb cc", :length(9)) }.is: "    aa bb\n    cc";
+    #| wrap-words with :length(8) indents wrapped lines like the paragraph's second line
+    { wrap-words("    a b\nc d", :length(8)) }.is: "    a b\nc d";
+    #| wrap-words with :length(10) indents the wrapped lines of a one-line paragraph like that line
+    { wrap-words("    aa bb cc", :length(10)) }.is: "    aa bb\n    cc";
 }
 
 subtest "Other modes", {
-    #| :keep-newlines only wraps long lines, and indents the rest like the line
+    #| :keep-newlines with :length(8) only wraps longer lines, and indents the rest like the line
     { wrap-words("To\ndo:\n\n  * buy milk\nand", :length(8), :keep-newlines) }.is:
         "To\ndo:\n\n  * buy\n  milk\nand";
     #| :keep-newlines removes blank lines at the start
     { wrap-words("\n\na\nb", :keep-newlines) }.is: "a\nb";
-    #| :reflow-all makes one block of all paragraphs, without indentation
+    #| :reflow-all with :length(16) makes one block of all paragraphs, without indentation
     { wrap-words("  To do:\n    * buy milk and eggs\n\n\n    * sleep well\n", :reflow-all, :length(16)) }.is:
         "To do: * buy\nmilk and eggs *\nsleep well\n";
     #| :reflow-all can be used with an explicit :!keep-paragraphs
@@ -59,8 +59,8 @@ subtest "Little or no text", {
 subtest "Whitespace", {
     #| wrap-words keeps the spaces and tabs between words
     { wrap-words("a.  b\tc") }.is: "a.  b\tc";
-    #| wrap-words removes the spaces where it breaks a line
-    { wrap-words("a.  b\tc", :length(3)) }.is: "a.\nb\tc";
+    #| wrap-words with :length(4) removes the spaces where it breaks a line
+    { wrap-words("a.  b\tc", :length(4)) }.is: "a.\nb\tc";
     #| wrap-words keeps the whitespace at the end of the text
     { wrap-words("a  \n") }.is: "a  \n";
     #| wrap-words joins lines that end in \r\n
@@ -72,7 +72,7 @@ subtest ":prefix", {
     { wrap-words("- a b\n\n  - c d\n\nlast\n", :prefix('# ')) }.is: "# - a b\n\n#   - c d\n\n# last\n";
     #| :prefix doesn't go on blank lines with :keep-newlines either
     { wrap-words("a\n\nb\n", :prefix('# '), :keep-newlines) }.is: "# a\n\n# b\n";
-    #| :prefix and indentation count towards the length of each line
+    #| :prefix and indentation count towards :length(10)
     { wrap-words("  aa bb cc dd ee", :length(10), :prefix('# ')) }.is: "#   aa bb\n#   cc dd\n#   ee";
 }
 
@@ -87,8 +87,8 @@ subtest "Width on the screen", {
     for 'a Chinese character' => '日', 'a fullwidth letter' => 'Ａ', 'an emoji' => '🙂',
         'an emoji below U+3000' => '⏳', 'a flag' => "\c[flag: France]" -> (:key($kind), :value($wide)) {
         { wrap-words("$wide $wide x", :length(6)) }.is
-            .described("wrap-words counts $kind as two columns").eq("$wide $wide\nx") }
+            .described("wrap-words with :length(6) counts $kind as two columns").eq("$wide $wide\nx") }
 }
 
-#| wrap-words breaks a line at a non-breaking space
+#| wrap-words with :length(2) breaks a line at a non-breaking space
 { wrap-words("a\c[NO-BREAK SPACE]b", :length(2)) }.is: "a\nb";

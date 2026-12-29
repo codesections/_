@@ -54,7 +54,7 @@ subtest ":limit", {
 }
 
 subtest "What paragraphs can read", {
-    #| paragraphs takes a Match, with the options of a Str
+    #| paragraphs takes :limit(2) and :!chomp with a Match
     { paragraphs("Text: a\n\nb\n\nc".match(/a .*/), :limit(2), :!chomp) }.is.eqv: ("a\n\n", "b\n\n");
 
     my $path = $*TMPDIR.add("lowbar-paragraphs-$*PID-{(^10⁹).pick}.txt");
@@ -63,7 +63,7 @@ subtest "What paragraphs can read", {
     $path.spurt: "  café\n\n* b\n\nc\n";
     #| paragraphs reads an IO::Path as UTF-8
     { paragraphs($path) }.is.eqv: ('café', '* b', 'c');
-    #| paragraphs takes an IO::Path with the options of a Str
+    #| paragraphs takes :limit(2) and :!chomp with an IO::Path
     { paragraphs($path, :limit(2), :!chomp) }.is.eqv: ("  café\n\n", "* b\n\n");
 
     $path.spurt: "  café\n\n* b\n\nc\n", :enc<latin-1>;
@@ -71,7 +71,7 @@ subtest "What paragraphs can read", {
     { paragraphs($path, :enc<latin-1>) }.is.eqv: ('café', '* b', 'c');
 
     my $handle = $path.open: :enc<latin-1>;
-    #| paragraphs takes an IO::Handle with the options of a Str
+    #| paragraphs takes :limit(2) and :!chomp with an IO::Handle
     { paragraphs($handle, :limit(2), :!chomp) }.is.eqv: ("  café\n\n", "* b\n\n");
     #| paragraphs leaves an IO::Handle open
     { $handle.opened }.is.true;

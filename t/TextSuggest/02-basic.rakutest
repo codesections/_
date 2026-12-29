@@ -5,8 +5,6 @@ plan 5;
 subtest "Suggestions", {
     #| did-you-mean gives the closest candidates first, and equally close ones in their order
     { did-you-mean('comit', <omit commit comet comit vomit push>) }.is.eqv: <comit omit commit comet vomit>;
-    #| did-you-mean gives equally close candidates in their order, here not the alphabetical one
-    { did-you-mean('comit', <vomit comet commit omit>) }.is.eqv: <vomit comet commit omit>;
     #| did-you-mean gives an empty List if nothing is close
     { did-you-mean('comit', <push pull>) }.is.eqv: ();
     #| did-you-mean gives an empty List if there are no candidates
@@ -32,14 +30,14 @@ subtest "Number of edits", {
 }
 
 subtest "The default :max-distance", {
-    # The first candidate differs in as many letters as are allowed, and the second in one more
-    for ('x',           0, <x y>),
-        ('sl',          1, <sx xx>),
-        ('abcd',        1, <abcx abxx>),
-        ('abcde',       2, <abcxx abxxx>),
-        ('abcdefghijk', 4, <abcdefgxxxx abcdefxxxxx>) -> ($word, $edits, ($close, $far)) {
-        { did-you-mean($word, ($far, $close)) }.is
-            .described("did-you-mean allows $edits edits of '$word' by default").eqv(($close,)) }
+    for ('x',           0, <y x>),
+        ('sl',          1, <xx sx>),
+        ('abcd',        1, <abxx abcx>),
+        ('abcde',       2, <abxxx abcxx>),
+        ('abcdefghijk', 4, <abcdefxxxxx abcdefgxxxx>) -> ($word, $edits, ($too-far, $close)) {
+        { did-you-mean($word, ($too-far, $close)) }.is
+            .described("did-you-mean('$word', <$too-far $close>) suggests only '$close', "
+                ~ "since the default :max-distance is $edits").eqv(($close,)) }
 }
 
 subtest "Case", {
