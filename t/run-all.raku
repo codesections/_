@@ -27,7 +27,7 @@ sub MAIN(*@paths,                              #= run only these files, and thos
             @failed.push($test);
             say "{$red}FAILED$plain $test: @faults.join(', ')";
             say (%shown{$details} ?? "as in %shown{$details}" !! $details).indent(2) if $details;
-            %shown{$details} //= $test }
+            %shown{$details} //= $test if $details.starts-with('===SORRY!===') }   # one cause, in what they load
         # (They start in the order of @tests, so the first one without a result has run the longest)
         my $oldest = @tests».relative.first({ %seconds{$_}:!exists });
         print "{+%seconds} of {+@tests} done, waiting for $oldest" if $live && $oldest }
@@ -36,7 +36,8 @@ sub MAIN(*@paths,                              #= run only these files, and thos
     my @slowest = %seconds.sort(-*.value).head(3).map({ "{.key} {.value.round} s" }) if @tests > 3;
     say "$passed of {+@tests} test files passed", |(" (slowest: @slowest.join(', '))" if @slowest);
     if $passed < @tests {
-        say "Run the failed again: raku $*PROGRAM-NAME {"--language=$language " if @eval}@failed.sort()";
+        my @options = |("--language=$language" if @eval), |("--timeout=$timeout" if $timeout ≠ 600);
+        say "Run the failed again: raku $*PROGRAM-NAME {(|@options, |@failed.sort).join(' ')}";
         exit 1 }
 }
 
@@ -50,25 +51,28 @@ sub test-files(IO() $path) {
 #| What came of one test file.  (Not with `run`, which holds a thread while it waits: many can wait for each other)
 sub result-of(IO::Path $test, :$root, :@eval, :%env, :$timeout) {
     my $child = Proc::Async.new: $*EXECUTABLE, "-I$root", |@eval, $test;
-    my ($out, $err) = Buf.new, Buf.new;
-    $child.stdout(:bin).tap({ $out.append($_) });
-    $child.stderr(:bin).tap({ $err.append($_) });
+    my ($out, $err, $too-much) = Buf.new, Buf.new, Promise.new;
+    # (To go on reading and drop the rest would not do: that too takes gigabytes of memory in a minute)
+    my sub collect($part, :$in) { if $in.bytes < 3_000_000 { $in.append($part) } else { try $too-much.keep }}
+    $child.stdout(:bin).tap({ collect $_, :in($out) });
+    $child.stderr(:bin).tap({ collect $_, :in($err) });
     my ($start, $end) = now, $child.start(:cwd($root), :ENV(%env));
-    await Promise.anyof($end, Promise.in($timeout));
+    await Promise.anyof($end, $too-much, Promise.in($timeout));
     my $proc = $end ?? $end.result !! Nil;
     $child.kill(9) without $proc;              # (and no waiting: what it started can hold its output open)
     my @out    = lines-of($out);
-    my @faults = faults(@out, $proc);
+    my @faults = faults(@out, $proc, :too-much(?$too-much));
     %(:@faults, :details(@faults ?? details(@out, lines-of($err)) !! ''), :seconds(now - $start))
 }
 
 #| Why a file has not passed: the exit status alone does not tell if something in the file called `exit`
-sub faults(@out, $proc) {
+sub faults(@out, $proc, :$too-much) {
     my @results = @out.grep(/^ ['not ']? 'ok ' \d+ [' - ' | \s* $]/);   # (subtests are indented)
     my @numbers = @results.map(*.comb(/\d+/).head.Int);
     my $failed  = +@results.grep(&is-failure);
     my $plan    = @out.map(*.match: /^ '1..' $<count>=\d+ [\h* '#' \h* $<skip>=[:i skip] .*]? \s* $/).first(?*);
-    |(!$proc.defined                       ?? 'still running at the --timeout'
+    |($too-much                            ?? 'stopped, since it printed more than 3 MB'
+      !! !$proc.defined                    ?? 'still running at the --timeout'
       !! $proc.signal                      ?? "killed by signal {$proc.signal}"
       !! $proc.exitcode && !$failed        ?? "exit status {$proc.exitcode}" !! Empty),
     |("$failed of {+@results} failed"      if $failed),

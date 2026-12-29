@@ -47,6 +47,8 @@ create 't/broken/broken-1.rakutest', 'use Bad::Syntax; use Test; plan 1; ok 1';
 create 't/broken/broken-2.rakutest', 'use Loads::Bad; use Test; plan 1; ok 1';
 # After its last test, so that nothing but the hang shows it. What it starts holds its output, and outlives it
 create 'slow/hangs.rakutest', 'use Test; plan 1; ok 1; run $*EXECUTABLE, "-e", "sleep 60", :cwd($*TMPDIR)';
+create 'going/waits.rakutest', 'use Test; plan 1; sleep .1 until "go".IO.e; ok 1';
+create 'going/prints.rakutest', 'use Test; plan 1; ok 1; say "x" x 100_000 for ^300; sleep 200';
 create 'none/x.raku', 'say 1';
 create 'META6.json', '{ "name": "Only::Here", "provides": { "Only::Here": "lib/Only/Here.rakumod",
                        "Bad::Syntax": "lib/Bad/Syntax.rakumod", "Loads::Bad": "lib/Loads/Bad.rakumod" } }';
@@ -64,10 +66,10 @@ sub run-all(*@args) {
 sub failed(Str $output) {
     $output.lines.map({ ~$0 if .starts-with('FAILED ') && /(<[\w-]>+) '.rakutest:'/ }).sort.List }
 
-plan 11;
+plan 12;
 
 subtest 'A run of everything, some of it bad', {
-    plan 9;
+    plan 10;
     my ($status, $output) = run-all;
     isnt $status, 0, 'A run with bad files fails';
     is-deeply failed($output), (|%bad.keys.map(*.IO.basename), 'is-6e', 'broken-1', 'broken-2').sort.List,
@@ -79,6 +81,8 @@ subtest 'A run of everything, some of it bad', {
     is-deeply <good-name good-inner>.grep({ $output.contains($_) }).List, (), 'It shows no passed test';
     is $output.lines.grep(*.contains('$not-declared')).elems, 2,
        'It shows the error in a module once (the message and the code), not for each file that loads it';
+    is-deeply $output.comb(/^^ \h+ 'as in ' <( \N+/).map(*.IO.parent.basename).List, ('broken',),
+              'It refers to the report of another file only for an error in a module that both load';
     ok !$output.contains($root.basename), 'Its paths are relative to the current directory';
     ok !$output.contains("\e"), 'It has no colours where the output is no terminal';
     cmp-ok $output.chars, '<', 30_000, 'It cuts huge values';
@@ -100,13 +104,28 @@ subtest 'A file that hangs', {
     like $output, /^^ '3 of 4 test files passed (slowest: slow/hangs.rakutest'/,
          'The run says how many files passed, and which was the slowest' }
 
+subtest 'A run that is not over', {
+    plan 1;
+    my $runner = Proc::Async.new: $*EXECUTABLE, 't/run-all.raku', '--jobs=3', '--timeout=100',
+                                  'going', 'xt/bad/empty.rakutest';
+    my $both = Promise.new;
+    my @failed;
+    $runner.stdout.lines.tap({ @failed.push($_) if .starts-with('FAILED');
+                               $both.keep if @failed == 2 && !$both });
+    my $end = $runner.start(:cwd($root));
+    await Promise.anyof($both, Promise.in(60));
+    is-deeply failed(@failed.join("\n")), <empty prints>,
+              'It has shown the files that failed, and stopped one that prints without end';
+    create 'go', '';                           # which ends the file that waits, and so the run
+    await($end).so }
+
 subtest 'The command that the last line gives', {
     plan 2;
-    my ($, $output) = run-all '--language=6.e.PREVIEW', 't/language',
+    my ($, $output) = run-all '--language=6.e.PREVIEW', '--timeout=500', 't/language',
                                   'xt/bad/values.rakutest', 'xt/bad/empty.rakutest';
     my @args = $output.lines.tail.split(' t/run-all.raku ').tail.words;
-    is-deeply @args.List, <--language=6.e.PREVIEW xt/bad/empty.rakutest xt/bad/values.rakutest>,
-              'It has the failed files and the --language';
+    is-deeply @args.List, <--language=6.e.PREVIEW --timeout=500 xt/bad/empty.rakutest xt/bad/values.rakutest>,
+              'It has the failed files, the --language and the --timeout';
     is-deeply failed(run-all(|@args)[1]), <empty values>, 'It runs the failed files' }
 
 is run-all('--language=6.e.PREVIEW', 't/language', 't/good')[0], 0, '--language sets the version of Raku';
