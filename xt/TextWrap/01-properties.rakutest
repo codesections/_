@@ -1,0 +1,32 @@
+use _ :Test;
+use _ <&wrap-words>;
+plan 1;
+
+# Properties of the results for random texts.  To repeat a failure, set LOWBAR_SEED to the number that it names.
+my $seed = +(%*ENV<LOWBAR_SEED> // (^10⁹).pick);
+srand $seed;
+
+my @modes = <keep-paragraphs keep-newlines reflow-all>;
+my @words = <a bb ccc dddd eeeeeeeee 日本 Ａ 🙂 - * 1. 10. 2019.>;
+my @space = |(' ' xx 6), '  ', "\t", |("\n" xx 3), "\n\n", "\n  ", "\n \n    ", "\r\n";
+
+subtest "Random texts (LOWBAR_SEED=$seed)", {
+    my @runs = (^400).map: {
+        my $text    = ' ' x (^5).pick ~ [~] (@words.pick ~ @space.pick for ^(1..15).pick);
+        my $prefix  = ('', '# ', '    ').pick;
+        my %options = :length((1..25).pick), :$prefix;
+        |@modes.map: -> $mode {
+            my @lines = wrap-words($text, |%options, |($mode => True)).lines».trim-trailing;
+            %(:$text, :$mode, :%options, :@lines,
+              :unprefixed(@lines.map({ .starts-with($prefix) ?? .substr($prefix.chars) !! $_ }).List)) }}
+
+    #| The columns that a text of these @words fills
+    sub width($_) { .chars + .comb(/<[日 本 Ａ 🙂]>/) }
+
+    #| All words are still there, in the same order
+    { @runs.grep({ .<unprefixed>.join("\n").words ne .<text>.words }).head(2) }.is.eqv: ();
+    #| Only a line with a single word is longer than :length
+    { @runs.grep(-> % (:@lines, :@unprefixed, :%options, *%) {
+          (@lines Z @unprefixed).first(-> ($line, $text) {
+              width($line) > %options<length> && $text.words > 1 }) }).head(2) }.is.eqv: ();
+}

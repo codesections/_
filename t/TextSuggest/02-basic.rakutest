@@ -1,64 +1,71 @@
-use _;
-use Test;
-plan 7;
-
-#| Whether two words are exactly $distance edits apart, in both directions
-sub distance-is(Int $distance, $a, $b, $description) {
-    subtest "$description: '$a' and '$b'", {
-        for ($a, $b), ($b, $a) -> ($word, $candidate) {
-            did-you-mean($word, [$candidate], :max-distance($distance)).&is-deeply: ($candidate,), "≤ $distance";
-            did-you-mean($word, [$candidate], :max-distance($distance - ½)).&is-deeply: (),        "≥ $distance" }}}
+use _ :Test;
+use _ <&did-you-mean>;
+plan 6;
 
 subtest "Edits", {
-    distance-is 1, 'comit',  'commit',  'a missing letter';
-    distance-is 1, 'cat',    'cut',     'another letter';
-    distance-is 1, 'ab',     'ba',      'two swapped letters';
-    distance-is 1, 'psuh',   'push',    'letters swapped inside a word';
-    distance-is 2, 'abcd',   'badc',    'two swaps';
-    distance-is 3, 'kitten', 'sitting', 'the textbook example';
-    distance-is 3, 'ca',     'abc',     'no edits between swapped letters';
-    distance-is 3, '',       'abc',     'an empty word';
-    distance-is 1, 'cafe',   'café',    'an accent';
+    #| The distance by its definition, without a table: slow, but obvious
+    sub distance(@a, @b) {
+        return @a + @b unless @a && @b;
+        min distance(@a.skip.List, @b) + 1,                                # delete
+            distance(@a, @b.skip.List) + 1,                                # insert
+            distance(@a.skip.List, @b.skip.List) + (@a[0] ne @b[0]),       # replace
+            |(distance(@a.skip(2).List, @b.skip(2).List) + 1               # swap
+                if @a > 1 && @b > 1 && @a[0] eq @b[1] && @a[1] eq @b[0]) }
+
+    my @words = ([X~] ('', 'a', 'b') xx 3).unique;
+    my %distance{Str} = @words.map: -> $word { $word => @words.map({ distance($word.comb.List, .comb.List) }).List };
+    #| For any two words of up to 3 letters, the distance is that of a simple model (word, maximum => result)
+    { (@words X ^4).map(-> ($word, $max) {
+          my $expected = (@words Z %distance{$word}[]).grep(*[1] ≤ $max).sort(*[1]).map(*[0]).List;
+          my $result   = did-you-mean($word, @words, :max-distance($max));
+          ($word, $max) => $result if $result !eqv $expected }).head(3) }.is.eqv: ();
+
+    #| There are no edits between two swapped letters: 'ca' and 'abc' are 3 edits apart
+    { (2, 3).map({ did-you-mean('ca', ['abc'], :max-distance($_)) }) }.is.eqv: ((), ('abc',));
 }
+
+#| An accent is an edit
+{ did-you-mean('cafe', <café cafe>) }.is.eqv: <cafe café>;
 
 subtest "Order", {
     my @commands = <omit commit comet comit vomit>;
-    did-you-mean('comit', @commands).&is-deeply: <comit omit commit comet vomit>, "best first, and ties in order";
-    did-you-mean('comit', @commands.reverse).&is-deeply: <comit vomit comet commit omit>, "and in reverse";
-    did-you-mean('stats', <stash stat status>).&is-deeply: <stat status stash>, "distances of 1, 1 and 2";
+    #| The best come first, and equally good ones in the given order
+    { did-you-mean('comit', @commands) }.is.eqv: <comit omit commit comet vomit>;
+    #| … also in reverse
+    { did-you-mean('comit', @commands.reverse) }.is.eqv: <comit vomit comet commit omit>;
 }
 
-subtest "Default maximum distance", {
-    # (length of the word + 1) div 3
-    did-you-mean('x',        <y xy>).&is-deeply:              (),           "1 letter:  0 edits";
-    did-you-mean('sl',       <ls cp>).&is-deeply:             ('ls',),      "2 letters: 1 edit";
-    did-you-mean('abcd',     <abcx abxx>).&is-deeply:         ('abcx',),    "4 letters: 1 edit";
-    did-you-mean('abcde',    <abcxx abxxx>).&is-deeply:       ('abcxx',),   "5 letters: 2 edits";
-    did-you-mean('abcdefgh', <abcdexxx abcdxxxx>).&is-deeply: ('abcdexxx',), "8 letters: 3 edits";
+subtest "The default maximum distance", {
+    #| 0 edits for 1 letter
+    { did-you-mean('x', <y xy>) }.is.eqv: ();
+    #| 1 for 2
+    { did-you-mean('sl', <ls cp>) }.is.eqv: ('ls',);
+    #| 1 for 4
+    { did-you-mean('abcd', <abcx abxx>) }.is.eqv: ('abcx',);
+    #| 2 for 5
+    { did-you-mean('abcde', <abcxx abxxx>) }.is.eqv: ('abcxx',);
+    #| 4 for 11
+    { did-you-mean('abcdefghijk', <abcdefgxxxx abcdefxxxxx>) }.is.eqv: ('abcdefgxxxx',);
+    #| Nothing is close
+    { did-you-mean('comit', <push pull>) }.is.eqv: ();
 }
 
-subtest "Setting the maximum distance", {
-    did-you-mean('comit', <commit commits>, :max-distance(1)).&is-deeply: ('commit',),      "lower";
-    did-you-mean('comit', <commit Comit>, :max-distance(0)).&is-deeply:   ('Comit',),       "only the word itself";
-    did-you-mean('ab', <xyz ba ab>, :max-distance(∞)).&is-deeply:         <ab ba xyz>,      "∞ ranks them all";
+subtest "Case is ignored", {
+    #| In the word
+    { did-you-mean('STATUS', <stats status>) }.is.eqv: <status stats>;
+    #| … and in the candidates, which come back as they were
+    { did-you-mean('comit', <Commit commit>) }.is.eqv: <Commit commit>;
+    #| … also where upper case has more letters
+    { did-you-mean('STRASSE', ['straße'], :max-distance(0)) }.is.eqv: ('straße',);
 }
 
-subtest "Case", {
-    did-you-mean('STATUS', <stats status>).&is-deeply:   <status stats>,       "is ignored";
-    did-you-mean('comit',  <Commit commit>).&is-deeply:  <Commit commit>,      "does not affect the order";
-}
-
-subtest "Candidates", {
-    did-you-mean('comit', ()).&is-deeply:                          (),          "none";
-    did-you-mean('comit', <push pull>).&is-deeply:                 (),          "none that is close";
-    did-you-mean('comit', <push commit>.map(*.self)).&is-deeply:   ('commit',), "a Seq";
-    did-you-mean('comit', %(:commit, :push).keys).&is-deeply:      ('commit',), "the keys of a Hash";
-    did-you-mean('8081', [8080, 22]).&is-deeply:                   (8080,),     "come back as they were given";
-}
-
-subtest "The word", {
-    did-you-mean(8081, [8080, 22]).&is-deeply:                       (8080,),     "a number";
-    did-you-mean('git comit'.match(/\w+$/), <push commit>).&is-deeply: ('commit',), "a Match";
-    throws-like { did-you-mean(Str, <push commit>) }, Exception, message => /'$word'/,       "an undefined Str";
-    throws-like { did-you-mean('comit', <commit>) },  Exception, message => /'@candidates'/, "one candidate";
+subtest "Kinds of words and candidates", {
+    #| Numbers, which come back as numbers
+    { did-you-mean(8081, [8080, 22]) }.is.eqv: (8080,);
+    #| A Match, and the keys of a Hash
+    { did-you-mean('git comit'.match(/\w+$/), %(:commit, :push).keys) }.is.eqv: ('commit',);
+    #| ∞ ranks all candidates
+    { did-you-mean('ab', <xyz ba ab>, :max-distance(∞)) }.is.eqv: <ab ba xyz>;
+    #| No candidates
+    { did-you-mean('comit', ()) }.is.eqv: ();
 }

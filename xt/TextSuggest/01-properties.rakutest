@@ -1,0 +1,25 @@
+use _ :Test;
+use _ <&did-you-mean>;
+plan 1;
+
+# Compares random words with a simple model.  To repeat a failure, set LOWBAR_SEED to the number that it names.
+my $seed = +(%*ENV<LOWBAR_SEED> // (^10⁹).pick);
+srand $seed;
+
+#| The distance by its definition, without a table: slow, but obvious
+sub distance(@a, @b) {
+    return @a + @b unless @a && @b;
+    min distance(@a.skip.List, @b) + 1,                                # delete
+        distance(@a, @b.skip.List) + 1,                                # insert
+        distance(@a.skip.List, @b.skip.List) + (@a[0] ne @b[0]),       # replace
+        |(distance(@a.skip(2).List, @b.skip(2).List) + 1               # swap
+            if @a > 1 && @b > 1 && @a[0] eq @b[1] && @a[1] eq @b[0]) }
+
+subtest "Random words (LOWBAR_SEED=$seed)", {
+    my @pairs = (^200).map: { (<a b c>.roll((0..5).pick).join xx 2).List };
+    #| A candidate is suggested from its distance on, and not below (word, candidate, distance)
+    { @pairs.map(-> ($word, $candidate) { $word, $candidate, distance($word.comb.List, $candidate.comb.List) })
+            .grep(-> ($word, $candidate, $distance) {
+                did-you-mean($word, [$candidate], :max-distance($distance)) ≠ 1
+                || did-you-mean($word, [$candidate], :max-distance($distance - 1)) ≠ 0 }).head(3) }.is.eqv: ();
+}

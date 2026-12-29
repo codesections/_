@@ -1,0 +1,11 @@
+use _ :Test;
+plan 2;
+
+# A sub-package is a single file, so Text::Align has its own copy of a function of Text::Wrap
+my ($wrap, $align) = <Wrap Align>.map: {
+    ~($?FILE.IO.parent(2).add("lib/Text/$_/$_.rakumod").slurp.match(/^^ 'sub display-length' .* /) // '') };
+
+#| Text::Wrap has &display-length
+{ $wrap }.is.like: /EastAsianWidth/;
+#| … and Text::Align has the same one
+{ $align }.is: $wrap;

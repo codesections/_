@@ -1,93 +1,72 @@
-use Test;
-use _;
+use _ :Test;
+use _ <&wrap-words>;
+plan 10;
 
-plan 4;
-subtest "Wraps line to various lengths", {
-    my ($s80, $s72, $s60, $s30) = q:to/§end/.split("\n\n");
-        A naive word wrapper intended to be used for aligning error messages. Naive in
-        the sense that it assumes all graphemes are the same width, and words that are
-        too long for a line, will simply live on a line of their own, even if that is
-        longer than the given maximum width.
+my @modes = :keep-paragraphs, :keep-newlines, :reflow-all;
 
-        A naive word wrapper intended to be used for aligning error messages.
-        Naive in the sense that it assumes all graphemes are the same width, and
-        words that are too long for a line, will simply live on a line of their
-        own, even if that is longer than the given maximum width.
+subtest "Fills each line with as many words as fit", {
+    my ($x40, $y39, $y40) = 'x' x 40, 'y' x 39, 'y' x 40;
+    #| A line has up to 80 columns by default
+    { wrap-words("$x40 $y39 z") }.is: "$x40 $y39\nz";
+    #| … and never 81
+    { wrap-words("$x40 $y40") }.is: "$x40\n$y40";
 
-        A naive word wrapper intended to be used for aligning error
-        messages. Naive in the sense that it assumes all graphemes
-        are the same width, and words that are too long for a line,
-        will simply live on a line of their own, even if that is
-        longer than the given maximum width.
-
-        A naive word wrapper intended
-        to be used for aligning error
-        messages. Naive in the sense
-        that it assumes all graphemes
-        are the same width, and words
-        that are too long for a line,
-        will simply live on a line of
-        their own, even if that is
-        longer than the given maximum
-        width.
-
-        §end
-
-        my $in = $s80.lines.join(' ');
-
-        wrap-words($in, :length(80)).&is: $s80, "Wraps basic text down to 80 chars";
-        wrap-words($in, :length(72)).&is: $s72, "Wraps basic text down to 72 chars";
-        wrap-words($in, :length(60)).&is: $s60, "Wraps basic text down to 60 chars";
-        wrap-words($in, :length(30)).&is: $s30, "Wraps basic text down to 30 chars";
-        wrap-words($s30, :length(80)).&is: $s80, "Wraps basic text up to 80 chars";
-
-        wrap-words($s30, :length(80), :keep-newlines).&is: $s30, "Only wraps long lines with :keep-newlines";
-        wrap-words("\n" ~$in, :length(80)).&is: $s80, "Wraps basic text that starts with a ␤";
+    my $text = "Naive in the sense that it assumes all graphemes are the same width, and words that are too long "
+             ~ "for a line, will simply live on a line of their own, even if that is longer than the maximum.";
+    #| The lines that a simple loop gives
+    sub greedy($length) {
+        my ($first, @others) = $text.words;
+        my @lines = $first;
+        for @others { if "@lines.tail() $_".chars ≤ $length { @lines.tail ~= " $_" }
+                      else                                  { @lines.push: $_ } }
+        @lines.join("\n") }
+    #| Any :length gives the lines that a simple loop gives (length => result)
+    { (1..30).map({ $_ => wrap-words($text, :length($_)) }).grep({ .value ne greedy(.key) }).head(2) }.is.eqv: ();
+    #| Lines that are too short are joined
+    { wrap-words($text.words.join("\n"), :length(60)) }.is: greedy(60);
 }
 
-subtest "Applies indent/prefix", {
-    my ($s1, $s2, $s3) = q:to/§natural-language-principles/.split: "\n\n";
-        We do not all have to write like Faulkner, or program like Dijkstra. I will
-        gladly tell people what my programming style is, and I will even tell them where
-        I think their own style is unclear or makes me jump through mental hoops. But I
-        do this as a fellow programmer, not as the Perl god. Some language designers
-        hope to enforce style through various typographical means such as forcing (more
-        or less) one statement per line. This is all very well for poetry, but I don't
-        think I want to force everyone to write poetry in Perl. Such stylistic limits
-        should be self-imposed, or at most policed by consensus among your buddies.
+subtest "In every mode, and with a prefix", {
+    my @texts = "one", "a bb ccc dddd eeeee ffffff", "To do:\n  * buy milk and\n    eggs\n  * sleep\nand so on\n",
+                "    An indented\nparagraph.\n    Another.\n\n\n1. one\n10.  two  \n\n", "\n \n a\tb  c\r\nd\r\n\r\ne ";
+    my @runs  = (@texts X (6, 11) X ('', '# ') X @modes).map: -> @run {
+        my ($text, $length, $prefix, $mode) = @run;
+        %(:$text, :$length, :$prefix, :mode($mode.key),
+          :lines(wrap-words($text, :$length, :$prefix, |$mode).lines».trim-trailing.List)) };
+    sub unprefixed($line, $prefix) { $line.starts-with($prefix) ?? $line.substr($prefix.chars) !! $line }
 
-                We do not all have to write like Faulkner, or program like Dijkstra. I
-                will gladly tell people what my programming style is, and I will even
-                tell them where I think their own style is unclear or makes me jump
-                through mental hoops. But I do this as a fellow programmer, not as the
-                Perl god. Some language designers hope to enforce style through various
-                typographical means such as forcing (more or less) one statement per
-                line. This is all very well for poetry, but I don't think I want to
-                force everyone to write poetry in Perl. Such stylistic limits should be
-                self-imposed, or at most policed by consensus among your buddies.
-
-         #  We do not all have to write like Faulkner, or program like Dijkstra. I will
-         #  gladly tell people what my programming style is, and I will even tell them
-         #  where I think their own style is unclear or makes me jump through mental
-         #  hoops. But I do this as a fellow programmer, not as the Perl god. Some
-         #  language designers hope to enforce style through various typographical means
-         #  such as forcing (more or less) one statement per line. This is all very well
-         #  for poetry, but I don't think I want to force everyone to write poetry in
-         #  Perl. Such stylistic limits should be self-imposed, or at most policed by
-         #  consensus among your buddies.
-
-        §natural-language-principles
-
-    my $in = $s1.lines.join(' ');
-
-   wrap-words($in                 ).&is: $s1, "Wraps with no indentation";
-   wrap-words($in, :indent(8)     ).&is: $s2, "Wraps with indentation of 8";
-   wrap-words($in, :prefix(' #  ')).&is: $s3, "Wraps with custom prefix";
+    #| All words are still there, in the same order
+    { @runs.grep(-> % (:@lines, :$text, :$prefix, *%) {
+          @lines.map({ unprefixed($_, $prefix) }).join("\n").words ne $text.words }).head(2) }.is.eqv: ();
+    #| Only a line with a single word is longer than :length
+    { @runs.grep(-> % (:@lines, :$length, :$prefix, *%) {
+          @lines.first({ .chars > $length && unprefixed($_, $prefix).words > 1 }) }).head(2) }.is.eqv: ();
+    #| Every line but the blank ones has the prefix
+    { @runs.grep(-> % (:@lines, :$prefix, *%) {
+          @lines.first({ $_ && !.starts-with($prefix) }) }).head(2) }.is.eqv: ();
 }
 
-subtest "Handles paragraph", {
+subtest "Little or no text", {
+    #| An empty text stays empty
+    { @modes.map({ wrap-words('', |$_) }) }.is.eqv: ('', '', '');
+    #| Only blank lines give an empty text
+    { @modes.map({ wrap-words("\n\n", |$_) }) }.is.eqv: ('', '', '');
+    #| A final newline is neither added
+    { @modes.map({ wrap-words("one", |$_) }) }.is.eqv: ('one', 'one', 'one');
+    #| … nor removed
+    { @modes.map({ wrap-words("one\n", |$_) }) }.is.eqv: ("one\n", "one\n", "one\n");
+}
 
-    my ($s1, $s2) = (q:to/§readme/, q:to/§reflowed/);
+subtest "Long words", {
+    my $url = 'https://en.wikipedia.org/wiki/Unix_philosophy';
+    #| A URL that is longer than a line stays whole, on a line of its own
+    { wrap-words("See $url for more", :length(20)) }.is: "See\n$url\nfor more";
+    #| … and has no blank line before it at the start of the text
+    { wrap-words("  $url is it", :length(20)) }.is: "  $url\n  is it";
+}
+
+subtest "Paragraphs are kept by default", {
+    my $readme = q:to/§end/;
         I want to build reliable software – software that works well, delights its
         users, and that isn't subject to major security flaws.  To that end, I have two
         beliefs (well, ok, I have _lots_ of beliefs, but two that I'd like to focus on
@@ -101,49 +80,69 @@ subtest "Handles paragraph", {
             well – when it has too many moving parts or systems become too big.
 
         In many instances, these two beliefs complement one another.
-        §readme
-        I want to build reliable software – software that works well, delights its
-        users, and that isn't subject to major security flaws.  To that end, I have two
-        beliefs (well, ok, I have _lots_ of beliefs, but two that I'd like to focus on
-        now): * Software is more reliable when it's composed of small pieces, each of
-        which is responsible for [only one
-        task](https://en.wikipedia.org/wiki/Unix_philosophy). * Software is difficult to
-        reason about – and therefore dificult to build well – when it has too many
-        moving parts or systems become too big. In many instances, these two beliefs
-        complement one another.
-        §reflowed
+        §end
+    #| A text that fits already stays as it is
+    { wrap-words($readme) }.is: $readme;
+    #| Several blank lines are kept
+    { wrap-words("a\n\n\nb") }.is: "a\n\n\nb";
 
-       wrap-words($s1, :keep-paragraphs).&is: $s1, ":keep-paragraphs preserves paragraphs and indention";
-       wrap-words($s1,                 ).&is: $s1, "Smart mode preserves paragraphs and indention";
-       wrap-words($s1, :reflow-all     ).&is: $s2, "Merges paragraphs with :reflow-all";
-
+    #| Each item of a list keeps its own lines and its indentation
+    { wrap-words("To\ndo:\n  * buy milk and\n    eggs\n  * sleep well\n2. rest", :length(14)) }.is:
+        "To do:\n  * buy milk\n    and eggs\n  * sleep well\n2. rest";
+    #| Indentation separates paragraphs, also after leading blank lines
+    { wrap-words("\n  a\nb\n  c\nd") }.is: "  a b\n  c d";
+    #| The other lines are indented like the second one
+    { wrap-words("    a b\nc d", :length(7)) }.is: "    a b\nc d";
+    #| … or, if there is none, like the first
+    { wrap-words("    aa bb cc", :length(9)) }.is: "    aa bb\n    cc";
 }
 
-subtest "Handles lists", {
+subtest ":keep-newlines only wraps long lines", {
+    #| Short lines aren't joined, and long ones keep their indentation
+    { wrap-words("To\ndo:\n\n  * buy milk\nand", :length(8), :keep-newlines) }.is: "To\ndo:\n\n  * buy\n  milk\nand";
+}
 
-    my ($s1, $s2) = (q:to/§changelog/, q:to/§numbered-list/);
-        + Changes:
-          + Make the `sprintf` method show its format string on error
-          + The `test` named parameter of the `dir` routine now handles Junctions
-          + Improve error message for the `X::Pragma::CannotPrecomp` exception
-        + Efficiency:
-          + Numerous small speed-ups and memory-related improvements
-        §changelog
-        1.  First item in a list with fairly long items that take up enough space in the
-        line to be worth wrapping.
-        2.  Second item in a list with fairly long items that take up enough space in
-        the line to be worth wrapping.
-        3.  Third item in a list with fairly long items that take up enough space in the
-        line to be worth wrapping.
+subtest ":reflow-all makes one flush block", {
+    my $list = "  To do:\n    * buy milk and eggs\n\n\n    * sleep well\nand so on for ever\n";
+    #| The indentation and the blank lines are gone
+    { wrap-words($list, :reflow-all, :length(16)) }.is:
+        "To do: * buy\nmilk and eggs *\nsleep well and\nso on for ever\n";
+    #| Another mode can be turned off explicitly
+    { wrap-words("a\n\nb", :!keep-paragraphs, :reflow-all) }.is: "a b";
+}
 
-        Some text after that list
-        §numbered-list
+subtest "Whitespace between words", {
+    #| Spaces and tabs inside a line are kept
+    { wrap-words("a.  b\tc") }.is: "a.  b\tc";
+    #| … but not where the line is broken
+    { wrap-words("a.  b\tc", :length(3)) }.is: "a.\nb\tc";
+    #| Those at the end of the text are
+    { wrap-words("a  \n") }.is: "a  \n";
+    #| Lines that end in \r\n are reflowed too
+    { wrap-words("a\r\nb\r\n\r\nc\r\n") }.is: "a b\r\n\r\nc\r\n";
+}
 
-    wrap-words($s1, :keep-newlines  ).&is: $s1, "Keeps manual formatting with :keep-newlines";
-    wrap-words($s1                  ).&is: $s1, "Smart mode handles a simple bulleted list with '+' ";
-    wrap-words($s1.trans('+' => '*')).&is: $s1.trans('+' => '*'),
-                                               "Smart mode handles a simple bulleted list with '*' ";
-    wrap-words($s1.trans('+' => '-')).&is: $s1.trans('+' => '-'),
-                                               "Smart mode handles a simple bulleted list with '-' ";
-    wrap-words($s2).&is: $s2,                  "Wraps long bulleted list with numerals";
+subtest ":prefix and :indent", {
+    my $list = "- a b\n\n  - c d\n\nlast\n";
+    #| The prefix comes before the indentation, and blank lines have none
+    { wrap-words($list, :prefix('# ')) }.is: "# - a b\n\n#   - c d\n\n# last\n";
+    #| :indent is a prefix of spaces
+    { wrap-words($list, :indent(2)) }.is: "  - a b\n\n    - c d\n\n  last\n";
+    #| They count towards the length, on the first line and the others
+    { wrap-words("aa bb cc dd", :length(7), :prefix('# ')) }.is: "# aa bb\n# cc dd";
+    #| Two different prefixes are refused
+    { wrap-words("a", :indent(1), :prefix('#')) }.is.throws: X::Phaser::PrePost;
+    #| … and so are two modes
+    { wrap-words("a", :reflow-all, :keep-newlines) }.is.throws: X::Phaser::PrePost;
+}
+
+subtest "Characters that fill two columns", {
+    #| Chinese and Japanese ones
+    { wrap-words("日 本 x", :length(5)) }.is: "日 本\nx";
+    #| Fullwidth letters
+    { wrap-words("Ａ Ｂ x", :length(5)) }.is: "Ａ Ｂ\nx";
+    #| Emoji
+    { wrap-words("🙂 🙂 x", :length(5)) }.is: "🙂 🙂\nx";
+    #| Flags, which are two codepoints
+    { wrap-words("\c[flag: France] \c[flag: Germany]", :length(4)) }.is: "\c[flag: France]\n\c[flag: Germany]";
 }
