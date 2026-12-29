@@ -125,13 +125,13 @@ subtest-in-dir “Links”, -> $dir {
     else { skip ‘this system makes no hard links for us’ }}
 
 subtest-in-dir “What can't be replaced, and what is left then”, -> $dir {
-    my ($file, $pipe, $to-pipe) = <file pipe to-pipe>.map({ $dir.add($_) });
+    my ($file, $pipe, $to-pipe, $to-file) = <file pipe to-pipe to-file>.map({ $dir.add($_) });
     $dir.add(‘directory’).mkdir.add(‘inside’).spurt(‘kept’);
     $file.spurt(‘old’);
-    #| What the file and the directory hold, and the names beside them (but for the pipe below and its link)
+    #| What the file and the directory hold, and the names beside them (but for the pipe and the links made below)
     sub contents { file   => (try $file.slurp),
                    inside => (try $dir.add(‘directory/inside’).slurp),
-                   names  => names($dir).grep(none <pipe to-pipe>).List }
+                   names  => names($dir).grep(none <pipe to-pipe to-file>).List }
     my $as-it-was = (file => ‘old’, inside => ‘kept’, names => <directory file>);
 
     my @in-vain = ‘to the path of a directory’        => { spurt-atomically $dir.add(‘directory’), ‘x’ },
@@ -158,6 +158,10 @@ subtest-in-dir “What can't be replaced, and what is left then”, -> $dir {
     if try $file.open(:a).close { skip ‘this user can write to a write-protected file’ }
     else { #| spurt-atomically refuses a write-protected file
            { spurt-atomically $file, ‘new’ }.is.throws(X::AdHoc, message => *.contains(~$file));
+           if $can-link {
+               $file.symlink($to-file);
+               #| spurt-atomically refuses a link that leads to a write-protected file
+               { spurt-atomically $to-file, ‘new’ }.is.throws(X::AdHoc, message => *.contains(~$to-file)) }
            #| spurt-atomically changes nothing in the directory when it refuses a write-protected file
            { contents }.is.eqv($as-it-was) }
     $file.chmod(0o644);
