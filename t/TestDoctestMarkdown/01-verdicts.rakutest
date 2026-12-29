@@ -1,32 +1,51 @@
 use Test;
 
-# A broken example that passes is worse than an untested one.  These are the blocks of one Markdown file, which
-# one child tests, since a failure here would fail this file.  (Each starts a raku: xt/ has many more.)
-my @blocks =
-    'the right output'                    => 'ok'     => “say "it's 5"; # OUTPUT: «it's 5␤»\nsay 6;\nsay 7; # OUTPUT: «7»”,
-    'part of a line'                      => 'not ok' => ‘say 42; # OUTPUT: «4»’,
-    'an OUTPUT of the wrong form'         => 'not ok' => ‘say 5; # OUTPUT: 6’,
-    'an exception after the right output' => 'not ok' => “say 5; # OUTPUT: «5»\ndie”,
-    'an early exit with status 0'         => 'not ok' => ‘exit’,
-    'a failed assertion'                  => 'not ok' => ‘use Test; plan 1; ok 0’,
-    'hidden code, and output from note'   => 'ok'     => ‘note $x; # OUTPUT: «7»’;
-my $markdown = @blocks.map({ (“<!-- doctest hidden => 'my \$x = 7;' -->\n” if .key.contains('hidden'))
-                             ~ “```raku\n{.value.value}\n```\n” }).join(“\nText.\n\n”)
-             ~ “\n<!-- doctest hidden => 'die' -->\nText.\n”;
+# A broken example that passes is worse than an untested one.  A child tests a Markdown file with these blocks,
+# since a failure here would fail this file.  (Each block starts a raku, so few are here, and many in xt/.)
+sub block($code) { “```raku\n$code\n```\n” }
+my @fails =
+    'that prints more in a line than its OUTPUT comment says' => block(‘say 42; # OUTPUT: «4»’),
+    'whose OUTPUT comment has the wrong form'                 => block(‘say 5; # OUTPUT: 6’),
+    'that dies after printing what its OUTPUT comment says'   => block(“say 5; # OUTPUT: «5»\ndie”),
+    'that exits early, with status 0'                         => block(‘exit’),
+    'with a failed assertion'                                 => block(‘use Test; plan 1; ok 0’);
+my @passes =
+    'that prints what its OUTPUT comments say, and more between' =>
+        block(“say "it's 5"; # OUTPUT: «it's 5␤»\nsay 6;\nsay 7; # OUTPUT: «7»”),
+    'that uses its hidden code, and prints to standard error'    =>
+        “<!-- doctest hidden => 'my \$x = 7;' -->\n” ~ block(‘note $x; # OUTPUT: «7»’);
+my $stray-comment = “<!-- doctest hidden => 'die' -->\nText.\n”;
 
 my $file = $*TMPDIR.add(“lowbar-doctest-$*PID.md”);
 END .unlink with $file;
-$file.spurt($markdown);
+$file.spurt: join “\n”, “# Title\n”, |(|@fails, |@passes)».value, $stray-comment;
 
-my $program = ‘use _ :Test; doctest @*ARGS[0].IO; doctest "Only text"’;
-my $doctest = run $*EXECUTABLE, “-I{$?FILE.IO.parent(3)}”, '-e', $program, $file, :out, :merge,
+my $program = q:to/END/;
+    BEGIN $*ERR = $*OUT;   # so that a failure and its diagnostics stay together
+    use _ :Test;
+    doctest @*ARGS[0].IO;
+    doctest "Only text";
+    END
+my $child   = run $*EXECUTABLE, “-I{$?FILE.IO.parent(3)}”, '-e', $program, $file, :out, :merge,
                   :env(%*ENV, :RAKU_TEST_DIE_ON_FAIL(''));   # it would end at the first `not ok`
-my $output  = $doctest.out.slurp(:close);
-my @tap     = $output.lines.grep(/^ ['not ']? 'ok ' \d/);
+my $printed = $child.out.slurp(:close);
+my @results = $printed.split(/^^ <?before ['not ']? 'ok ' \d>/).skip;
 
-plan 4 + @blocks;
-is +@tap, @blocks + 2, 'each block is one test' or diag $output;
-for @blocks.kv -> $i, $_ { is (@tap[$i] // '').match(/^ ['not ']? ok/) // 'nothing', .value.key, .key }
-like @tap[+@blocks]     // '', /^not/, 'a doctest comment that belongs to no block fails';
-like @tap[+@blocks + 1] // '', /^not/, 'Markdown without a block of Raku fails';
-like @tap[1] // '', /‘block 2 ’ .* “{$file.basename}, line 10” $/, 'a failure says which block of which file it is';
+plan 4 + @fails + @passes;
+is +@results, @fails + @passes + 2, 'doctest gives one result for each block, and for each other mistake'
+    or diag “It printed:\n$printed”;
+
+sub verdict-is($result, $expected, $description, :$input) is test-assertion {
+    is ($result // 'nothing').match(/^ ['not ok' | ok | nothing]/), $expected, $description
+        or diag “doctest was given:\n{$input}and printed:\n{$result // $printed}” }
+
+for @fails.kv -> $i, (:key($which), :value($input)) {
+    verdict-is @results[$i], 'not ok', “doctest fails a block $which”, :$input }
+for @passes.kv -> $i, (:key($which), :value($input)) {
+    verdict-is @results[@fails + $i], 'ok', “doctest passes a block $which”, :$input }
+verdict-is @results[*-2], 'not ok', 'doctest fails a doctest comment with no block of Raku after it',
+    :input($stray-comment);
+verdict-is @results[*-1], 'not ok', 'doctest fails Markdown without a block of Raku', :input(“Only text\n”);
+
+like @results[0], /‘block 1 ’ .* “{$file.basename}, line 4” $$/,
+    'a failure names the block, the file, and the line where the code begins';

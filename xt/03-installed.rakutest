@@ -20,9 +20,8 @@ with-tempdir -> $tmp {
     install-rival $repo, :in($tmp), :name<Text::Wrap>, :ver<9>,       :auth<zef:rival>;
     install-rival $repo, :in($tmp), :name<Text::Wrap>, :ver($version), :auth<zef:rival>;
     install-rival $repo, :in($tmp), :name<_>,          :ver<9>,       :auth<zef:codesections>;   # a later `_`
-    $repo.install: $lowbar;
 
-    my $proc = run $*EXECUTABLE, '-e', "use _:ver<$version>; " ~ 'print wrap-words("aaa bbb ccc", :length(8))',
-                   :out, :merge, :cwd($tmp), :env(|%*ENV, RAKULIB => $repo.path-spec);
-    #| `_` loads its own Text::Wrap, not one by somebody else or of another version
-    { $proc.out.slurp(:close) }.is("aaa bbb\nccc") }
+    #| An installed `_` loads its own Text::Wrap, not one by somebody else or of another version
+    { $repo.install: $lowbar;   # (this compiles it, so it fails already if `_` loads another)
+      run($*EXECUTABLE, '-e', "use _:ver<$version>; " ~ 'print wrap-words("aaa bbb ccc", :length(8))',
+          :out, :merge, :cwd($tmp), :env(|%*ENV, RAKULIB => $repo.path-spec)).out.slurp(:close) }.is("aaa bbb\nccc") }

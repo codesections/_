@@ -30,5 +30,6 @@ my @results = @readmes.race(:1batch, :degree($jobs max 1)).map: -> $path {
     %(:$path, :passed(?$proc), :$errors) }
 
 for @results.sort(*<path>) -> (:$path, :$passed, :$errors) {
-    if $passed { pass $path }
-    else       { flunk $path; diag $errors }}
+    my $description = "The examples in $path run, and print what their OUTPUT comments say";
+    if $passed { pass $description }
+    else       { flunk $description; diag $errors || 'Its tests ended early, without a message' }}
