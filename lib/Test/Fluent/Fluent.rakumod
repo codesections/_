@@ -23,7 +23,7 @@ class TestBlock {
     method cmp($op, Mu \exp, *% ()) is test-assertion {
         my &op = $op ~~ Callable ?? $op !! (try "\&[$op]".EVAL)
             // die ".cmp takes a function or the name of a built-in operator, not $op.raku()";
-        self!compare: &op, exp, self!desc('cmp', $op ~~ Str ?? $op !! &op.name || '…', exp) }
+        self!compare: &op, exp, self!desc('cmp', $op ~~ Str ?? $op !! &op.name || 'a function', exp) }
     method eqv(Mu \exp, *% ())     is test-assertion { self!compare: sub eqv(Mu \a, Mu \b) { cached(a) eqv cached(b) }, exp }
     method does(Mu:U \type, *% ()) is test-assertion { self!compare: sub does(Mu \a, Mu \b) { a.does(b) }, type }
     method can(Str \name, *% ())   is test-assertion { self!compare: sub can(Mu \a, \b) { a.^can(b) }, name }
@@ -57,7 +57,7 @@ class TestBlock {
 }
 # Returns the value, but throws a Failure, also one inside a Junction, which `not` would take for False
 multi no-failure(Failure:D $_)  { .handled = False; .self }
-multi no-failure(Junction:D $_) { .THREAD: *.so; .THREAD: &no-failure }   # (.so, or those not thrown would warn later)
+multi no-failure(Junction:D $_) { .THREAD: { try no-failure $_ }; .THREAD: &no-failure }   # (`try` handles them all, or some would warn later)
 multi no-failure(Mu \value)     { value }
 multi cached(Seq:D \seq) { seq.cache }
 multi cached(Mu \value)  { value }
