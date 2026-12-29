@@ -58,6 +58,10 @@ subtest ":on", {
     { outcome 9, :on(X::Flaky) }.is.eqv: 3 => 'flaky 3';
     #| Any other exception is thrown at once
     { outcome 9, :on(X::AdHoc) }.is.eqv: 1 => 'flaky 1';
+    my $runs = 0;
+    sub fails { $runs++; fail 'broken' }
+    #| … also if it comes in a returned Failure
+    { try retry { fails }, :delay(0), :on(X::IO); $runs }.is.eqv: 1;
     #| A regex is matched against the message
     { outcome 9, :on(/'flaky 1'/) }.is.eqv: 2 => 'flaky 2';
     #| A block gets the exception
@@ -80,6 +84,8 @@ subtest "Waiting", {
     { waits(:max-delay(.05))[0] }.is.cmp: '≥', .045;
 
     # In each of these, a mistake would add 10 seconds
+    #| :backoff doesn't apply to the first wait
+    { seconds :2attempts, :delay(.01), :backoff(1000) }.is.cmp: '<', 5;
     #| :max-delay limits the first wait and the later ones
     { seconds :delay(10), :max-delay(.01), :backoff(1000) }.is.cmp: '<', 5;
     #| No :delay means no waiting, whatever the :backoff

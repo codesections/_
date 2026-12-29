@@ -5,6 +5,8 @@ plan 1;
 subtest "By default, the waits are 1 and 2 seconds", {
     my @starts;
     try retry { @starts.push: now; die };
-    # Only lower bounds, since a busy machine can make any wait longer; .95 since a clock can be a little off
+    # A busy machine can make any wait longer, and a clock can be a little off
     { @starts[1] - @starts[0] }.is.cmp: '≥', .95;
-    { @starts[2] - @starts[1] }.is.cmp: '≥', 1.95 }
+    { @starts[2] - @starts[1] }.is.cmp: '≥', 1.95;
+    #| Together they're far from the 11 seconds or more that a larger default would take
+    { @starts[2] - @starts[0] }.is.cmp: '<', 8 }
