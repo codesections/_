@@ -5,7 +5,7 @@
   ],
   "build-depends" : [ ],
   "depends" : [ ],
-  "description" : "A meta package for zero-dependency micro packages of at most 70 lines of code",
+  "description" : "A meta package of small utilities for text, files, processes, testing and more: each a single file of at most 70 lines with zero dependencies",
   "license" : "Artistic-2.0",
   "name" : "_",
   "perl" : "6.d",
@@ -35,11 +35,16 @@
     "email" : "daniel@codesections.com"
   },
   "tags" : [
+    "lowbar",
+    "metapackage",
     "micro",
     "bundle",
-    "lowbar",
-    "_",
-    "metapackage"
+    "utilities",
+    "text",
+    "files",
+    "testing",
+    "debugging",
+    "pattern-matching"
   ],
   "test-depends" : [ ],
   "version" : "0.0.3"
