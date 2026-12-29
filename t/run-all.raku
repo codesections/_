@@ -76,7 +76,7 @@ sub details(@out, @err) {
         if !@out && $errors.contains('===SORRY!===');
     # The first part is what stands before the first failure.  Each other one begins with "'name'\n# at file
     # line 5", which becomes "file:5: name"
-    my @parts   = $errors.split('# Failed test ').map: {
+    my @parts   = $errors.split(/^^ \h* '# Failed test '/).map: {
         cut .subst(/^ ["'" (\N*) "'" \n \h* '# ']? 'at ' (\N+) ' line ' (\d+)/, { "$1:$2: {$0 // '(no name)'}" })
             .lines.grep(none /^ \h* [$ | '# You failed ']/, /^ '# You planned '/).map(&shortened), 10 };
     my @printed = @out.grep({ !/^ \h* ['ok ' | '1..' | '# Subtest']/ }).map(&shortened) if @parts == 1;
@@ -86,4 +86,6 @@ sub details(@out, @err) {
 sub cut(@all, $ends) {
     @all ≤ 2 × $ends + 1 ?? @all !! (|@all.head($ends), "[… {@all - 2 × $ends} more …]", |@all.tail($ends)) }
 
-sub shortened($_) { .chars > 300 ?? "{.substr(0, 300)} [… {.chars - 300} more characters]" !! $_ }
+#| (With its end, since two long values may differ only there)
+sub shortened($_) {
+    .chars > 400 ?? "{.substr(0, 300)} [… {.chars - 360} more characters …] {.substr(*-60)}" !! $_ }
