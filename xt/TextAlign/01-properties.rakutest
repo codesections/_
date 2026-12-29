@@ -2,33 +2,32 @@ use _ :Test;
 use _ <&align-columns>;
 plan 1;
 
-# Properties of the results for random tables.  To repeat a failure, set LOWBAR_SEED to the number that it names.
+# To repeat a failure, set LOWBAR_SEED to the number that it names.
 my $seed = +(%*ENV<LOWBAR_SEED> // (^10⁹).pick);
 srand $seed;
 
-#| The columns of the screen that a text of the cells below fills
-sub width($_) { .chars + .comb(/<[日 本 Ａ 🙂]>/) }
+#| A simple model of align-columns, for cells in which each character fills one column
+sub model(@rows, :$gap, :$justify) {
+    my @widths = roundrobin(@rows.map(*.list)).map(*.map(*.chars).max);
+    sub padded($cell, $width) {
+        my $spaces = ' ' x $width - $cell.chars;
+        given $justify { when 'left'   { $cell ~ $spaces }
+                         when 'right'  { $spaces ~ $cell }
+                         when 'center' { $spaces.substr(0, * div 2) ~ $cell ~ $spaces.substr(* div 2) }}}
+    @rows.map({ (.list Z[&padded] @widths).join(' ' x $gap).trim-trailing }).join("\n") }
+
+#| Puts two characters in place of each one that fills two columns
+sub widened($_) { .subst(/<[日 本 Ａ 🙂]>/, 'ww', :g) }
 
 subtest "Random tables (LOWBAR_SEED=$seed)", {
-    my @tables = (^300).map: {
-        my @rows     = [<a bb ccc dddddd 日本 Ａ 🙂>.roll((1..4).pick)] xx (1..5).pick;
-        my %options  = :gap((1..3).pick), :justify(<left right center>.pick);
-        my @lines    = align-columns(@rows, |%options).lines;
-        #| For each row, where each cell starts and ends
-        my @cells    = @lines.map: -> $line {
-            $line.match(/\S+/, :g).map({ width($line.substr(0, .from)), width($line.substr(0, .to)) }).List };
-        my @columns  = roundrobin(@cells.map(*.list)).map(*.List);
-        %(:@rows, :%options, :@lines, :@columns) };
+    my @calls = (^300).map: {
+        my @rows = [<a bb ccc dddddd 日本 Ａ 🙂>.roll((1..4).pick)] xx (1..5).pick;
+        \(@rows, :gap((1..3).pick), :justify(<left right center>.pick)) }
+    sub expected($call) { model($call[0].map(*.map(&widened).List), |$call.hash) }
+    sub got($call)      { widened(align-columns(|$call)) }
 
-    #| Each row is a line with the same cells
-    { @tables.grep({ .<lines>».words».List !eqv .<rows>».List }).head(1) }.is.eqv: ();
-    #| The cells of a column start (left) or end (right) together, or have the same middle (center)
-    { @tables.grep(-> % (:%options, :@columns, *%) {
-          my &position = %( :left(*.head), :right(*.tail), :center(*.sum) ){%options<justify>};   # (of a cell)
-          @columns.map(*.map(&position).List).first({
-              .max - .min > (%options<justify> eq 'center') }) }).head(1) }.is.eqv: ();
-    #| Between the widest cells of two columns there is just the gap
-    { @tables.grep(-> % (:%options, :@columns, *%) {
-          my @edges = 0 - %options<gap>, |@columns.map({ |(.map(*[0]).min, .map(*[1]).max) });
-          @edges.head(*-1).rotor(2).first(-> ($end, $start) { $start - $end ≠ %options<gap> }) }).head(1) }.is.eqv: ();
+    # Tests one table: the first that is wrong, if there is any
+    given @calls.first({ (try got($_)) !eqv expected($_) }) // @calls.head -> $call {
+        { got($call) }.is.described("align-columns{$call.raku.substr(1)}, with ww for each wide character")
+            .eq(expected($call)) }
 }

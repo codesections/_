@@ -1,19 +1,30 @@
 use _ :Test;
+use Test;   # for `is test-assertion`, which reports a failure at the line of the call
 use _ <&paragraphs>;
-plan 1;
+plan 2;
 
-# Properties of the results for random texts.  To repeat a failure, set LOWBAR_SEED to the number that it names.
+# To repeat a failure, set LOWBAR_SEED to the number that it names.
 my $seed = +(%*ENV<LOWBAR_SEED> // (^10⁹).pick);
 srand $seed;
 
-subtest "Random texts (LOWBAR_SEED=$seed)", {
-    my @texts = (^2000).map: { [~] (' ', ' ', "\n", "\n", 'a', 'b', '-', '*', '1', '.', "\t").roll: (5..20).pick };
+subtest "All texts of up to 4 parts", {
+    test-properties ([X~] ('', ' ', "\n", 'a', '- ', '1.') xx 4).unique.sort(*.chars) }
 
-    #| With :!chomp, the paragraphs joined are the text (text => result)
-    { @texts.map({ $_ => paragraphs($_, :!chomp).join }).grep({ .key ne .value }).head(3) }.is.eqv: ();
-    #| Without it, they have the same words
-    { @texts.map({ $_ => paragraphs($_).join("\n") }).grep({ .key.words ne .value.words }).head(3) }.is.eqv: ();
-    #| :limit gives the first ones
-    { @texts.map({ $_ => paragraphs($_, :limit(3)).List })
-            .grep({ .value !eqv paragraphs(.key).head(3).List }).head(3) }.is.eqv: ();
-}
+subtest "Random texts (LOWBAR_SEED=$seed)", {
+    my @parts = |(' ', "\n") xx 2, "\t", "\r\n", "\r", "\x[0B]", "\x[85]", "\x[2028]", |<a b - * 1 .>;
+    test-properties (^2000).map({ @parts.roll((5..20).pick).join }).sort(*.chars) }
+
+sub test-properties(@texts) {
+    test-all @texts, "paragraphs with :!chomp, joined, are the text",
+        got => { paragraphs($_, :!chomp).join }, expected => { $_ };
+    test-all @texts, "paragraphs have the words of the text",
+        got => { paragraphs($_).join("\n").words.List }, expected => { .words.List };
+    test-all @texts, "paragraphs don't end in whitespace, and aren't empty",
+        got => { paragraphs($_).grep(/\s $ | ^ $/).List }, expected => { () };
+    test-all @texts, "paragraphs with :limit(2) are the first two",
+        got => { paragraphs($_, :limit(2)).List }, expected => { paragraphs($_).head(2).List } }
+
+#| Tests one text: the first for which the property doesn't hold, if there is any
+sub test-all(@texts, $property, :&got, :&expected) is test-assertion {
+    my $text = @texts.first({ (try got($_)) !eqv expected($_) }) // @texts.head;
+    { got($text) }.is.described("$property: $text.raku()").eqv(expected($text)) }
