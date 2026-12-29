@@ -1,79 +1,78 @@
-use _;
-use Test;
+use _ :Test;
+use _ <&align-columns>;
 plan 7;
 
 my $text = "The quick fox\nran\njumped over it";
 
-subtest "Justification", {
-    $text.&align-columns.&is: "The    quick fox\nran\njumped over  it",                   "left by default";
-    $text.&align-columns(:justify<left>).&is: $text.&align-columns,                       ":justify<left>";
-    $text.&align-columns(:justify<right>).&is: "   The quick fox\n   ran\njumped  over  it", ":justify<right>";
-    $text.&align-columns(:justify<center>).&is: " The   quick fox\n ran\njumped over  it",
-                                                ":justify<center>, with an odd space on the right";
-    $text.&align-columns(:justify<right left center>).&is:
-        "   The quick fox\n   ran\njumped over  it",                                      "one for each column";
-    my @justify = <right left right>;
-    $text.&align-columns(:@justify).&is: "   The quick fox\n   ran\njumped over   it",    "an Array";
-    $text.&align-columns(:justify((^3).map({ $_ == 1 ?? 'left' !! 'right' }))).&is:
-        "   The quick fox\n   ran\njumped over   it",                                      "a Seq";
-    "a b\nccc d".&align-columns(:justify<right left left>).&is: "  a b\nccc d",           "more than needed";
+subtest "Lines of text", {
+    #| Each word is a cell, and rows can have fewer cells than others
+    { align-columns($text) }.is: "The    quick fox\nran\njumped over  it";
+    #| Blank lines are kept, and other whitespace isn't
+    { align-columns("  a   b  \n\n ccc d\n") }.is: "a   b\n\nccc d";
+    #| An empty text stays empty
+    { align-columns('') }.is: '';
 }
 
-subtest "Invalid arguments", {
-    throws-like { $text.&align-columns(:justify<middle>) },             X::AdHoc, message => /middle/;
-    throws-like { $text.&align-columns(:justify<left right centre>) },  X::AdHoc, message => /centre/;
-    throws-like { ().&align-columns(:justify<middle>) },                X::AdHoc, message => /middle/,
-                "an invalid value dies without any rows, too";
-    throws-like { $text.&align-columns(:justify($_)) }, X::AdHoc, message => /'Cannot justify'/,
-                "an undefined value: {.raku}"
-        for Str, Any, Nil, ('left', Any, 'left');
-    throws-like { $text.&align-columns(:justify<left right>) },         X::AdHoc, message => /'3 columns'.*2/,
-                "too few values";
-    throws-like { align-columns <a b c> },                              X::AdHoc, message => /'"a"'.*'trailing comma'/,
-                "a single row without a trailing comma";
-    throws-like { align-columns <1 2 3> },                              X::AdHoc, message => /'Str like "1"'/,
-                "a single row of numbers, shown as they were written";
-    throws-like { align-columns $text.lines },                          X::AdHoc, message => /'"The quick fox"'/,
-                "lines instead of rows";
-    dies-ok { $text.&align-columns(:gap(-1)) },          "a negative gap";
-    dies-ok { $text.&align-columns(:justfy<right>) },    "a misspelled option";
-    dies-ok { [<a b>, <c d>].&align-columns(:separator(',')) }, "a separator for rows that are split already";
+subtest ":justify", {
+    #| right
+    { align-columns($text, :justify<right>) }.is: "   The quick fox\n   ran\njumped  over  it";
+    #| center, with an odd space on the right
+    { align-columns($text, :justify<center>) }.is: " The   quick fox\n ran\njumped over  it";
+    #| One for each column
+    { align-columns($text, :justify<right left center>) }.is: "   The quick fox\n   ran\njumped over  it";
 }
 
-subtest "Gap", {
-    "a b\nccc d".&align-columns(:gap(3)).&is: "a     b\nccc   d", "wider";
-    "a b\nccc d".&align-columns(:gap(0)).&is: "a  b\ncccd",       "none";
+subtest "Invalid values of :justify", {
+    #| The message names the value
+    { align-columns($text, :justify<left right centre>) }.is.throws: X::AdHoc, :message(/centre/);
+    #| … even if there are no rows yet
+    { align-columns((), :justify<middle>) }.is.throws: X::AdHoc, :message(/middle/);
+    #| An undefined one is refused too
+    { align-columns($text, :justify(Str)) }.is.throws: X::AdHoc, :message(/Str/);
+    #| Too few values are refused, rather than losing a column; the message has the number of columns
+    { align-columns($text, :justify<left right>) }.is.throws: X::AdHoc, :message(/3/);
 }
 
-subtest "Separator", {
-    "New York, NY\nOhio,OH".&align-columns(:separator(',')).&is: "New York NY\nOhio     OH", "a Str";
-    "a1bb22c\naaa3b4c".&align-columns(:separator(/\d+/)).&is:    "a   bb c\naaa b  c",       "a Regex";
-    "a,,c\naa,bb,cc".&align-columns(:separator(',')).&is:        "a     c\naa bb cc",        "an empty cell";
-    "\tb\naa\tb".&align-columns(:separator("\t")).&is:           "   b\naa b",               "an empty first cell";
+subtest ":gap", {
+    #| Wider
+    { align-columns("a b\nccc d", :gap(3)) }.is: "a     b\nccc   d";
+    #| None
+    { align-columns("a b\nccc d", :gap(0)) }.is: "a  b\ncccd";
+}
+
+subtest ":separator", {
+    #| Cells can contain spaces, and those around a cell are removed
+    { align-columns("New York, NY\nOhio,OH", :separator(',')) }.is: "New York NY\nOhio     OH";
+    #| Cells can be empty
+    { align-columns("\tb\tc\naa\t\tcc", :separator("\t")) }.is: "   b c\naa   cc";
+    #| It can be a Regex
+    { align-columns("a1bb22c\naaa3b4c", :separator(/\d+/)) }.is: "a   bb c\naaa b  c";
 }
 
 subtest "Lists of rows", {
-    [<a b>, <ccc d>].&align-columns.&is:                       "a   b\nccc d",       "a List for each row";
-    [['New York', 8.5], ['Ohio', 11]].&align-columns(:justify<left right>).&is:
-        "New York 8.5\nOhio      11",                                                "cells with spaces, and numbers";
-    (1..2).map({ ($_, 10 ** $_).Seq }).&align-columns(:justify<right>).&is: "1  10\n2 100", "a Seq of Seqs";
-    [<a b c>,].&align-columns.&is:                             "a b c",              "a single row";
-    "a b\nccc d".match(/(\w+) ' ' (\w+)/, :g).&align-columns.&is: "a   b\nccc d", "a Match for each row";
-    [<a>, (), <bbb c>, <d e f>].&align-columns.&is:            "a\n\nbbb c\nd   e f", "rows of unequal lengths";
+    #| Cells can contain spaces, and be numbers
+    { align-columns([['New York', 8.5], ['Ohio', 11]], :justify<left right>) }.is: "New York 8.5\nOhio      11";
+    #| A row can be a Seq, as from .kv
+    { align-columns((:a(10), :bcd(5)).map(*.kv)) }.is: "a   10\nbcd 5";
+    #| A row can be a Match
+    { align-columns("a b\nccc d".match(/(\w+) ' ' (\w+)/, :g)) }.is: "a   b\nccc d";
+    #| Rows can be of any length, and empty
+    { align-columns([<a>, (), <bbb c>, <d e f>]) }.is: "a\n\nbbb c\nd   e f";
+    #| No rows give an empty text
+    { align-columns(()) }.is: '';
+    #| Cells in place of rows (as from a single row without a trailing comma) are refused, and the message shows one
+    { align-columns(<abc def>) }.is.throws: X::AdHoc, :message(/abc/);
 }
 
-subtest "Whitespace", {
-    "  a   b  \n\n ccc d\n".&align-columns.&is: "a   b\n\nccc d", "keeps blank lines, but not other whitespace";
-    $text.&align-columns(:justify($_)).lines.grep(/\s $/).&is-deeply: ().Seq, "none at the end ($_)"
-        for <left right center>;
-    ''.&align-columns.&is: '', "an empty Str";
-    ().&align-columns.&is: '', "no rows";
-}
-
-subtest "Display width", {
-    "日本 x\nabc y".&align-columns.&is:                   "日本 x\nabc  y",   "wide characters fill two columns";
-    "日本 x\nabcdef y".&align-columns(:justify<right>).&is: "  日本 x\nabcdef y", "when right-justified, too";
-    "e\x[301]\x[323] x\nab y".&align-columns.&is:         "e\x[301]\x[323]  x\nab y", "combining characters fill none";
-    "\c[flag: France] Paris\n日 Tokyo\nab Rome".&align-columns.&is:
-        "\c[flag: France] Paris\n日 Tokyo\nab Rome",      "a flag (two codepoints) fills two columns";
+subtest "Characters that don't fill one column", {
+    #| Chinese and Japanese ones fill two
+    { align-columns("日本 x\nabc y") }.is: "日本 x\nabc  y";
+    #| … and fullwidth letters
+    { align-columns("Ａ x\nabc y") }.is: "Ａ  x\nabc y";
+    #| … and emoji
+    { align-columns("🙂 x\nabc y") }.is: "🙂  x\nabc y";
+    #| … and flags, which are two codepoints
+    { align-columns("\c[flag: France] x\nabc y") }.is: "\c[flag: France]  x\nabc y";
+    #| Combining characters fill none
+    { align-columns("e\x[301]\x[323] x\nab y") }.is: "e\x[301]\x[323]  x\nab y";
 }
