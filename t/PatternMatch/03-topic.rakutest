@@ -7,11 +7,11 @@ $_ = 'outer';
 plan 12;
 
 #| In a `for` loop, choose matches the loop's topic
-{ do for 404 { choose -> $seen { $seen } } }.is(404);
+{ my $got; for 404 { $got = choose -> $seen { $seen } }; $got }.is(404);
 #| In a `given`, choose matches its topic
 { given 404 { choose -> $seen { $seen } } }.is(404);
 #| In a `with`, choose matches its topic
-{ with 404 { choose -> $seen { $seen } } }.is(404);
+{ my $got; with 404 { $got = choose -> $seen { $seen } }; $got }.is(404);
 #| Before a `given` modifier, choose matches its topic
 { (choose -> $seen { $seen } given 404) }.is(404);
 #| In a block passed to map, choose matches the element

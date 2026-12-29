@@ -23,7 +23,7 @@ subtest 'choose runs the first branch that matches the topic', {
         Date.new('2021-12-25')  => 'Christmas',
         Date.new('2021-12-26')  => 'Something else',
         'text'                  => 'Something else' -> (:key($topic), :value($expected)) {
-        { describe $topic }.is.described("choose finds the branch for $topic.raku()").eq($expected) }
+        { describe $topic }.is.described("choose finds the branch for $topic.gist()").eq($expected) }
 
     #| choose matches the value of :on, not the topic
     { given 1 { choose :on(2), -> 1 { 'topic' }, -> 2 { 'on' } } }.is('on');
@@ -105,7 +105,7 @@ subtest 'What a branch does reaches the caller', {
     { returns-early }.is('early');
 }
 
-subtest 'What can go wrong', {
+subtest "When a branch can't be bound, none matches, or one is no branch at all", {
     #| A `where` clause that throws doesn't match
     { choose :on(5), -> $ where { die 'oops' } { 'match' }, -> | { 'no match' } }.is('no match');
     #| A number doesn't match a branch that takes it apart into two values
@@ -113,14 +113,14 @@ subtest 'What can go wrong', {
 
     my @branches = -> 400 { }, -> $, 404 { };
     my $error    = do { try choose :on((2, 3).map(* + 1)), |@branches; $! };
-    #| A topic that no branch matches is an X::PatternMatch::NoMatch
+    #| choose throws an X::PatternMatch::NoMatch if no branch matches
     { $error }.is.isa(X::PatternMatch::NoMatch);
     #| The NoMatch error has the arguments that were matched
     { $error.capture }.is.eqv(\(3, 4));
     #| The NoMatch error has all the branches, in order
     { $error.branches.map(*.signature.gist) }.is('(400) ($, 404)');
-    #| The NoMatch message shows the topic (418) and each branch, so that one lost to a missing comma is noticed
-    { try choose :on(418), -> 400 { }, -> 404 { }; $!.message.comb(/4\d\d/).unique.sort }.is('400 404 418');
+    #| The NoMatch message shows the topic and all the branches, so that one lost to a missing comma is noticed
+    { $error.message.comb(/\d+/).unique.sort }.is('3 4 400 404');
 
     #| A branch that is no block is refused by type
     { choose :on(1), -> 1 { }, 42 }.is.throws(X::TypeCheck, :operation<&choose>, :got(42));

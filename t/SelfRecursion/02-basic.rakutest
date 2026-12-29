@@ -40,10 +40,10 @@ subtest 'In a multi, &_ is the proto', {
 }
 
 subtest 'In a block inside a routine, &_ is the routine', {
-    sub in-map     { (1,).map({ &_ }).head }
+    sub in-map     { (1,).map(-> $i { &_ }).head }
     #| In a block passed to map, &_ is the routine around it
     { in-map }.is.cmp('===', &in-map);
-    sub in-for     { for 1 -> $i { return &_ } }
+    sub in-for     { (for 1 -> $i { &_ }).head }
     #| In a `for` loop, &_ is the routine around it
     { in-for }.is.cmp('===', &in-for);
     sub call(&c)   { c }
