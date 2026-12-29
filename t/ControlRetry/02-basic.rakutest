@@ -2,70 +2,74 @@ use _ :Test;
 use _ <&retry>;
 plan 8;
 
-class X::Flaky is Exception { has $.n;  method message { "flaky $!n" } }
+class X::Flaky is Exception { has $.run;  method message { "run $!run failed" } }
 
-#| Runs &retry with a block that fails $failures times; returns how often it ran, and its value or its last error
+#| Retry, without waits, a block whose first $failures runs fail: how often it ran => its value or the error thrown
 sub outcome($failures, *%options) {
     my $runs  = 0;
-    my $value = try retry { die X::Flaky.new(:n($runs)) if ++$runs ≤ $failures; 'ok' }, :delay(0), |%options;
+    my $value = try retry { die X::Flaky.new(:run($runs)) if ++$runs ≤ $failures; 'ok' }, :delay(0), |%options;
     $runs => $! ?? $!.message !! $value }
 
 subtest "Number of attempts", {
-    #| A success runs once
+    #| retry runs a block that succeeds only once
     { outcome 0 }.is.eqv: 1 => 'ok';
-    #| Two failures and a success take 3 runs
+    #| retry runs a block again until it succeeds
     { outcome 2 }.is.eqv: 3 => 'ok';
-    #| After 3 runs, the last error is thrown
-    { outcome 9 }.is.eqv: 3 => 'flaky 3';
-    #| :attempts counts the first run
-    { outcome 9, :1attempts }.is.eqv: 1 => 'flaky 1';
-    #| :attempts can be ∞
+    #| By default, retry gives up after 3 runs and throws the error of the last one
+    { outcome 9 }.is.eqv: 3 => 'run 3 failed';
+    #| :attempts counts the first run, so :1attempts means no second one
+    { outcome 9, :1attempts }.is.eqv: 1 => 'run 1 failed';
+    #| With :attempts(∞), retry goes on until the block succeeds
     { outcome 9, :attempts(∞) }.is.eqv: 10 => 'ok' }
 
 subtest "What is a failure", {
-    sub returns-failure($n) { fail X::Flaky.new: :$n }
-    #| A returned Failure is retried
+    sub returns-failure($run) { fail X::Flaky.new: :$run }
+    #| retry runs a block again that returned a Failure
     { retry -> $n { $n < 3 ?? returns-failure($n) !! "run $n" }, :delay(0) }.is: 'run 3';
-    #| The last Failure is thrown
-    { retry -> $n { returns-failure $n }, :delay(0) }.is.throws: X::Flaky, :3n;
-    #| A Failure that the block has already looked at is still a failure
-    { retry -> $n { my \result = returns-failure $n; result.so; result }, :delay(0) }.is.throws: X::Flaky, :3n;
+    #| retry throws the exception of the last Failure
+    { retry -> $n { returns-failure $n }, :delay(0) }.is.throws: X::Flaky, :3run;
+    #| A Failure that the block has already tested, and so handled, still counts as a failure
+    { retry -> $n { my \result = returns-failure $n; result.so; result }, :delay(0) }.is.throws: X::Flaky, :3run;
 
-    #| Undefined, false and empty values are successes, and are returned as they are
+    #| Nil is a success, and is returned
     { retry { Nil } }.is.eqv: Nil;
+    #| False is a success, and is returned
     { retry { False } }.is.eqv: False;
+    #| Empty is a success, and is returned
     { retry { Empty } }.is.eqv: Empty;
 
     my $read  = 0;
     my \value = retry { (1, 2).map: { $read++; $_ } };
-    #| A Seq is returned unread
+    #| retry returns a Seq as a Seq, and reads none of its elements
     { value.WHAT, $read }.is.eqv: (Seq, 0) }
 
 subtest "The original backtrace", {
-    my $line;
-    sub dies  { $line = $?LINE; die  'broken' }
-    sub fails { $line = $?LINE; fail 'broken' }
-    sub shows-line(&broken) {
+    sub dies  { die  'broken' };  my $dies-at  = $?LINE;
+    sub fails { fail 'broken' };  my $fails-at = $?LINE;
+    #| The innermost line of this file in the backtrace of what retry throws
+    sub origin(&broken) {
         try retry { broken }, :delay(0), :2attempts;
-        so $!.backtrace.list.first: { .line == $line && .file.contains: $?FILE.IO.basename } }
-    #| It shows where the exception was thrown
-    { shows-line &dies }.is.true;
-    #| … or the Failure made
-    { shows-line &fails }.is.true }
+        $!.backtrace.list.first(*.file.contains: $?FILE.IO.basename).line }
+    #| The backtrace of an exception begins at the line of the `die`
+    { origin &dies }.is.eqv: $dies-at;
+    #| The backtrace of a returned Failure begins at the line of the `fail`
+    { origin &fails }.is.eqv: $fails-at }
 
 subtest ":on", {
-    #| A type that matches
-    { outcome 9, :on(X::Flaky) }.is.eqv: 3 => 'flaky 3';
-    #| Any other exception is thrown at once
-    { outcome 9, :on(X::AdHoc) }.is.eqv: 1 => 'flaky 1';
+    #| An exception of the type in :on is retried
+    { outcome 9, :on(X::Flaky) }.is.eqv: 3 => 'run 3 failed';
+    #| An exception of another type than the one in :on is thrown at once
+    { outcome 9, :on(X::AdHoc) }.is.eqv: 1 => 'run 1 failed';
+    #| A regex in :on is matched against the message, after each run
+    { outcome 9, :on(/'run 1'/) }.is.eqv: 2 => 'run 2 failed';
+    #| A block in :on gets the exception, after each run
+    { outcome 9, :on({ .run < 2 }) }.is.eqv: 2 => 'run 2 failed';
+
     my $runs = 0;
     sub fails { $runs++; fail 'broken' }
-    #| … also if it comes in a returned Failure
-    { try retry { fails }, :delay(0), :on(X::IO); $runs }.is.eqv: 1;
-    #| A regex is matched against the message
-    { outcome 9, :on(/'flaky 1'/) }.is.eqv: 2 => 'flaky 2';
-    #| A block gets the exception
-    { outcome 9, :on({ .n < 2 }) }.is.eqv: 2 => 'flaky 2' }
+    try retry { fails }, :delay(0), :on(X::IO);
+    #| After a returned Failure whose exception :on doesn't match, there's no second run
+    { $runs }.is.eqv: 1 }
 
 subtest "Waiting", {
     #| The seconds between the runs of a block that always fails
@@ -76,44 +80,51 @@ subtest "Waiting", {
     sub seconds(*%options) { my $start = now; waits |%options; now - $start }
 
     # A busy machine can make any wait longer, and a clock can be a little off
-    #| :delay comes first, and is multiplied by :backoff each time
-    { (waits(:4attempts, :delay(.05), :backoff(3)) Z÷ (.05, .15, .45)).min }.is.cmp: '≥', .9;
-    #| :backoff is 2 by default
+    my @waits = waits :4attempts, :delay(.05), :backoff(3);
+    for (.05, .15, .45).kv -> $i, $expected {
+        { @waits[$i] }.is.described("With :delay(.05) and :backoff(3), wait number {$i + 1} is $expected seconds")
+            .cmp: '≥', .9 × $expected }
+    #| :backoff is 2 by default, so that the wait after one of .05 seconds is .1 seconds
     { waits(:delay(.05))[1] }.is.cmp: '≥', .09;
-    #| There's a wait by default
+    #| Without :delay, retry waits too, here for the .05 seconds of :max-delay
     { waits(:max-delay(.05))[0] }.is.cmp: '≥', .045;
 
     # In each of these, a mistake would add 10 seconds
-    #| :backoff doesn't apply to the first wait
+    #| :backoff(1000) doesn't apply to the first wait, of .01 seconds
     { seconds :2attempts, :delay(.01), :backoff(1000) }.is.cmp: '<', 5;
-    #| :max-delay limits the first wait and the later ones
-    { seconds :delay(10), :max-delay(.01), :backoff(1000) }.is.cmp: '<', 5;
-    #| No :delay means no waiting, whatever the :backoff
+    #| :max-delay(.01) limits the first wait, for which :delay(10) asks
+    { seconds :2attempts, :delay(10), :max-delay(.01) }.is.cmp: '<', 5;
+    #| :max-delay(.01) limits the second wait, which :backoff(1000) would make 10 seconds
+    { seconds :delay(.01), :max-delay(.01), :backoff(1000) }.is.cmp: '<', 5;
+    #| With :delay(0), retry never waits, whatever the :backoff
     { seconds :delay(0), :backoff(10) }.is.cmp: '<', 5;
-    #| There's no wait after the last run
+    #| retry doesn't wait after the last run
     { seconds :1attempts, :delay(10) }.is.cmp: '<', 5 }
 
 subtest "The attempt number and the topic", {
     my @seen;
     try retry -> $n { @seen.push: $n; die }, :delay(0);
-    #| A block with a parameter gets the number of the attempt
+    #| A block with a parameter gets the number of the attempt, from 1
     { @seen }.is.eqv: [1, 2, 3];
-    #| A block without one keeps the outer topic
+    #| A block without a parameter keeps the topic of the code around it
     { (retry { $_ } given 'topic') }.is: 'topic' }
 
 subtest "Control flow in the block", {
     my @seen;
     for ^3 { retry { next if $_ == 1; @seen.push: $_ } }
-    #| `next` applies to the caller's loop
+    #| `next` in the block goes on with the caller's loop
     { @seen }.is.eqv: [0, 2];
     sub returns-early { retry { return 'early' }; 'late' }
-    #| `return` returns from the caller
+    #| `return` in the block returns from the routine that called retry
     { returns-early }.is: 'early' }
 
-subtest "Settings that make no sense are refused", {
+subtest "Settings that make no sense", {
     my $runs = 0;
-    { retry { $runs++ }, :0attempts }.is.throws:  X::TypeCheck::Binding::Parameter;
-    { retry { $runs++ }, :delay(-1) }.is.throws:  X::TypeCheck::Binding::Parameter;
+    #| retry refuses :0attempts
+    { retry { $runs++ }, :0attempts }.is.throws: X::TypeCheck::Binding::Parameter;
+    #| retry refuses a negative :delay
+    { retry { $runs++ }, :delay(-1) }.is.throws: X::TypeCheck::Binding::Parameter;
+    #| retry refuses :backoff(∞)
     { retry { $runs++ }, :backoff(∞) }.is.throws: X::TypeCheck::Binding::Parameter;
-    #| … before the block runs
+    #| retry refuses a wrong setting before it runs the block
     { $runs }.is.eqv: 0 }

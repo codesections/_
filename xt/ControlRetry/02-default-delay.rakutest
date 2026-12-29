@@ -1,12 +1,14 @@
 use _ :Test;
 use _ <&retry>;
-plan 1;
+plan 3;
 
-subtest "By default, the waits are 1 and 2 seconds", {
-    my @starts;
-    try retry { @starts.push: now; die };
-    # A busy machine can make any wait longer, and a clock can be a little off
-    { @starts[1] - @starts[0] }.is.cmp: '≥', .95;
-    { @starts[2] - @starts[1] }.is.cmp: '≥', 1.95;
-    #| Together they're far from the 11 seconds or more that a larger default would take
-    { @starts[2] - @starts[0] }.is.cmp: '<', 8 }
+my @starts;
+try retry { @starts.push: now; die };
+
+# A busy machine can make any wait longer, and a clock can be a little off
+#| By default, retry waits 1 second before the second run
+{ @starts[1] - @starts[0] }.is.cmp: '≥', .95;
+#| By default, retry waits 2 seconds before the third run
+{ @starts[2] - @starts[1] }.is.cmp: '≥', 1.95;
+#| By default, the two waits together are 3 seconds, far from the 11 or more that a larger default would take
+{ @starts[2] - @starts[0] }.is.cmp: '<', 8;

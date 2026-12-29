@@ -2,12 +2,12 @@ use _ :Test;
 use _ <&memoize>;
 plan 1;
 
-# If the cache didn't keep the objects alive, a new one could get the .WHICH of one that's gone.  On Rakudo 2025.12,
+# If the cache didn't keep the objects alive, a new one could get the .WHICH of one that's gone. On Rakudo 2025.12,
 # that happens to thousands of these; on 2026.11, it wasn't seen.  (It depends on what ran before, hence this file)
 class Point { has ($.x, $.y, $.z, $.t, $.u, $.v) }
 my $runs = 0;
 my &f    = memoize { ++$runs };
 f Point.new for ^20_000;
 
-#| A new object never gets the result of an old one
+#| Each of 20,000 objects that are soon gone has a run of its own: none gets the result of an earlier one
 { $runs }.is.eqv: 20_000;
