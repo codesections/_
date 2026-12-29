@@ -1,81 +1,79 @@
-use _;
-use Test;
-plan 3;
+use _ :Test;
+use _ <&paragraphs>;
+plan 6;
 
-#| Checks what &paragraphs returns for a Str, and for the Path and the Handle of a file that contains it
-sub splits-into(Str $text, @paragraphs, :@unchomped) {
-    my $path = $*TMPDIR.add("lowbar-paragraphs-basic-$*PID.txt");
+subtest "Blank lines separate paragraphs", {
+    #| Each paragraph keeps its own line breaks
+    { paragraphs("One\nand two.\n\nThree.\n") }.is.eqv: ("One\nand two.", "Three.");
+    #| Several blank lines are like one, and those around the text don't count
+    { paragraphs("\n\na\n\n\nb\n\n") }.is.eqv: <a b>;
+    #| A line of spaces is blank
+    { paragraphs("a\n  \nb") }.is.eqv: <a b>;
+    #| A text without words has no paragraphs
+    { ('', " \n\n").map({ paragraphs($_).elems }) }.is.eqv: (0, 0);
+}
+
+#| An indented first line starts a paragraph, and loses its indentation
+{ paragraphs("    One\nand two.\n    Three.\n\n    Four") }.is.eqv: ("One\nand two.", "Three.", "Four");
+
+subtest "Each item of a list is a paragraph", {
+    #| Items keep their indentation, and their lines can be indented as far as their text
+    { paragraphs("Books:\n  * Learning Raku,\n    by brian d foy\n  * Raku Fundamentals\nThere are more.") }.is.eqv:
+        ("Books:", "  * Learning Raku,\n    by brian d foy", "  * Raku Fundamentals", "There are more.");
+    #| Items start with -, +, * or a number of one or two digits
+    { paragraphs("Do:\n- a\n+ b\n* c\n1. d\n10. e") }.is.eqv: ("Do:", "- a", "+ b", "* c", "1. d", "10. e");
+    #| … even without a space, so that some prose looks like one
+    { paragraphs("It was\n-5 degrees") }.is.eqv: ("It was", "-5 degrees");
+    #| Other numbers are text
+    { paragraphs("It was\n2019. Or\n2020 or\n3.14 or") }.is.eqv: ("It was\n2019. Or\n2020 or\n3.14 or",);
+    #| Blank lines between items don't count
+    { paragraphs("* a\n\n* b") }.is.eqv: ('* a', '* b');
+}
+
+subtest "For every short text", {
+    # (The texts of up to 4 parts, and some with other line breaks)
+    my @texts = |([X~] ('', ' ', "\n", 'a', '- ', '1.') xx 4).unique,
+                "\ta\n\tb", "a\r\nb\r\n\r\nc\r\n", "a\rb\r\rc", "a\x[0B]b\x[85]c\x[2028]d";
+    #| With :!chomp, the paragraphs joined are the text (text => result)
+    { @texts.map({ $_ => paragraphs($_, :!chomp).join }).grep({ .key ne .value }).head(3) }.is.eqv: ();
+    #| Without it, they have the same words
+    { @texts.map({ $_ => paragraphs($_).join("\n") }).grep({ .key.words ne .value.words }).head(3) }.is.eqv: ();
+    #| … and no whitespace at the end
+    { @texts.map({ $_ => paragraphs($_).List }).grep({ .value.first(/\s $ | ^ $/).defined }).head(3) }.is.eqv: ();
+    #| :limit(2) gives the first two
+    { @texts.map({ $_ => paragraphs($_, :limit(2)).List })
+            .grep({ .value !eqv paragraphs(.key).head(2).List }).head(3) }.is.eqv: ();
+}
+
+subtest ":limit", {
+    #| 0 gives none
+    { paragraphs("a\n\nb", :limit(0)) }.is.eqv: ();
+    #| Other Cool values than a Str have it too
+    { paragraphs("Text: a\n\nb\n\nc".match(/a .*/), :limit(2)) }.is.eqv: <a b>;
+}
+
+subtest "Files", {
+    my $path = $*TMPDIR.add("lowbar-paragraphs-$*PID-{(^10⁹).pick}.txt");
     LEAVE $path.unlink;
-    $path.spurt: $text;
 
-    # (Each Handle is closed, because Windows can't replace a file that is still open)
-    for (Str    => { $text.&paragraphs: |%_ },
-         Path   => { $path.&paragraphs: |%_ },
-         Handle => { $path.open.&paragraphs: :close, |%_ }) -> (:key($type), :value(&split)) {
-        split().&is-deeply:                     @paragraphs,     $type;
-        split(:limit(2)).&is-deeply:          @paragraphs[^2], "$type with :limit";
-        split(:!chomp).&is-deeply:            @unchomped,      "$type with :!chomp keeps all whitespace";
-        split(:!chomp, :limit(3)).&is-deeply: @unchomped[^3],  "$type with :!chomp and :limit" }
-}
+    $path.spurt: "  café\n\n* b\n\nc\n";
+    #| A Path is read as UTF-8
+    { paragraphs($path) }.is.eqv: ('café', '* b', 'c');
+    #| … and takes the options of a Str
+    { paragraphs($path, :limit(2), :!chomp) }.is.eqv: ("  café\n\n", "* b\n\n");
 
-subtest "Basic ¶ with bullets", {
-    my $in = q:to/§eof/;
-    Here are some available books, in alphabetical order:
-      * Learning Raku, by brian d foy
-      * Learning to program with Raku: First Steps, by JJ Merelo
-      * Metagenomics, by Ken Youens-Clark
-      * Parsing with Perl 6 Regexes and Grammars, by Moritz Lenz
-      * Perl 6 at a Glance, by Andrew Shitov
-      * Raku Fundamentals, by Moritz Lenz
-      * Perl 6 Deep Dive, by Andrew Shitov
-      * Think Perl 6: How to Think Like a Computer Scientist, by Laurent Rosenfeld.
-    A list of books published or in progress is maintained in raku.org.
-    §eof
+    $path.spurt: "  café\n\n* b\n\nc\n", :enc<latin-1>;
+    #| … and :enc
+    { paragraphs($path, :enc<latin-1>) }.is.eqv: ('café', '* b', 'c');
 
-    $in.&splits-into: $in.lines, :unchomped($in.lines(:!chomp));
-
-    my $bullets = $in.lines[1..^*-1];
-    $bullets.join("\n").&paragraphs.&is-deeply: $bullets, "Only bullets";
-}
-
-subtest "Basic ¶, separated by blank lines", {
-    my $in = q:to/§eof/;
-        The sub form, which takes $*ARGFILES by default, will apply the lines method to the
-        object that's the first argument, and pass it the rest of the arguments.
-
-        The method will return a Seq each element of which is a line from the handle (that is
-        chunks delineated by .nl-in). If the handle's .chomp attribute is set to True, then
-        characters specified by .nl-in will be stripped from each line.
-
-        Reads up to $limit lines, where $limit can be a non-negative Int, Inf, or Whatever
-        (which is interpreted to mean Inf). If :$close is set to True, will close the handle
-        when the file ends or $limit is reached. Subroutine form defaults to $*ARGFILES, if
-        no handle is provided.
-
-        Attempting to call this method when the handle is in binary mode will result in
-        X::IO::BinaryMode exception being thrown.
-
-        §eof
-
-    $in.&splits-into: $in.trim.split("\n\n"), :unchomped($in.comb(/.*?\n\n/));
-}
-
-subtest "Basic ¶, separated by indentation", {
-    my $in = q:to/§eof/;
-            The sub form, which takes $*ARGFILES by default, will apply the lines method to the
-        object that's the first argument, and pass it the rest of the arguments.
-            The method will return a Seq each element of which is a line from the handle (that is
-        chunks delineated by .nl-in). If the handle's .chomp attribute is set to True, then
-        characters specified by .nl-in will be stripped from each line.
-            Reads up to $limit lines, where $limit can be a non-negative Int, Inf, or Whatever
-        (which is interpreted to mean Inf). If :$close is set to True, will close the handle
-        when the file ends or $limit is reached. Subroutine form defaults to $*ARGFILES, if
-        no handle is provided.
-            Attempting to call this method when the handle is in binary mode will result in
-        X::IO::BinaryMode exception being thrown.
-
-        §eof
-
-    $in.&splits-into: $in.split("    ", :skip-empty)».trim-trailing,
-                      :unchomped($in.comb(/'    ' .*? <before '    ' | $>/));
+    my $handle = $path.open: :enc<latin-1>;
+    #| A Handle has an encoding of its own
+    { paragraphs($handle, :limit(2), :!chomp) }.is.eqv: ("  café\n\n", "* b\n\n");
+    #| … and stays open
+    { $handle.opened }.is.true;
+    $handle.seek(0);
+    #| … without :close
+    { paragraphs($handle, :limit(1), :close).eager, $handle.opened }.is.eqv: (('café',), False);
+    #| A file that isn't there is an error
+    { paragraphs($path.sibling("$path.basename()-none")).eager }.is.dies;
 }

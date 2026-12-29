@@ -1,0 +1,19 @@
+use _ :Test;
+use _ <&paragraphs>;
+plan 1;
+
+# Properties of the results for random texts.  To repeat a failure, set LOWBAR_SEED to the number that it names.
+my $seed = +(%*ENV<LOWBAR_SEED> // (^10⁹).pick);
+srand $seed;
+
+subtest "Random texts (LOWBAR_SEED=$seed)", {
+    my @texts = (^2000).map: { [~] (' ', ' ', "\n", "\n", 'a', 'b', '-', '*', '1', '.', "\t").roll: (5..20).pick };
+
+    #| With :!chomp, the paragraphs joined are the text (text => result)
+    { @texts.map({ $_ => paragraphs($_, :!chomp).join }).grep({ .key ne .value }).head(3) }.is.eqv: ();
+    #| Without it, they have the same words
+    { @texts.map({ $_ => paragraphs($_).join("\n") }).grep({ .key.words ne .value.words }).head(3) }.is.eqv: ();
+    #| :limit gives the first ones
+    { @texts.map({ $_ => paragraphs($_, :limit(3)).List })
+            .grep({ .value !eqv paragraphs(.key).head(3).List }).head(3) }.is.eqv: ();
+}
