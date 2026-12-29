@@ -68,7 +68,7 @@ subtest 'dbg shows each value as code, after its type and name if it is a variab
 }
 
 #| dbg shows named arguments after the positional ones, as Pairs
-{ printed-at-line 10, 'my $n = 42; dbg($n, :$n)' }.is("[example.raku:10] (42, :n(42))\n");
+{ printed-at-line 10, 'my $n = 42; dbg($n, :$n)' }.is("[example.raku:10] (Int \$n=42, :n(42))\n");
 
 #| The value of the code, whose output is dropped
 sub quiet(&code) is raw { my $value; printed { $value := code; Nil }; $value }
