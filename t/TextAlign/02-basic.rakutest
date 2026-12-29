@@ -46,13 +46,13 @@ subtest ":justify", {
 }
 
 subtest "Invalid values of :justify", {
-    #| align-columns refuses a :justify that it doesn't know, and names it
+    #| align-columns refuses :justify<left centre>, and names the wrong value
     { align-columns("a b", :justify<left centre>) }.is.throws: X::AdHoc, :message(/centre/);
-    #| align-columns refuses a :justify that it doesn't know, even without any rows
+    #| align-columns refuses :justify<middle>, even without any rows
     { align-columns((), :justify<middle>) }.is.throws: X::AdHoc, :message(/middle/);
-    #| align-columns refuses an undefined :justify
+    #| align-columns refuses an undefined :justify, :justify(Str)
     { align-columns("a b", :justify(Str)) }.is.throws: X::AdHoc, :message(/Str/);
-    #| align-columns refuses a :justify with too few values, and gives the number of columns
+    #| align-columns refuses :justify<left right> for 3 columns, and gives the number of columns
     { align-columns("a b c", :justify<left right>) }.is.throws: X::AdHoc, :message(/3/);
 }
 
@@ -66,10 +66,10 @@ subtest ":separator", {
 }
 
 subtest "Width on the screen", {
-    for 'a Chinese character' => '日', 'a fullwidth letter' => 'Ａ', 'an emoji' => '🙂', 'an emoji below U+3000' => '⏳',
-        'a flag (two codepoints)' => "\c[flag: France]" -> (:key($kind), :value($wide)) {
-        { align-columns("$wide x\nabc y") }.is.described("align-columns counts $kind as two columns")
-            .eq("$wide  x\nabc y") }
+    for 'a Chinese character' => '日', 'a fullwidth letter' => 'Ａ', 'an emoji' => '🙂',
+        'an emoji below U+3000' => '⏳', 'a flag' => "\c[flag: France]" -> (:key($kind), :value($wide)) {
+        { align-columns("$wide$wide x\nabc y") }.is
+            .described("align-columns counts $kind as two columns").eq("$wide$wide x\nabc  y") }
     #| align-columns counts a letter with two combining accents as one column
     { align-columns("e\x[301]\x[323] x\nab y") }.is: "e\x[301]\x[323]  x\nab y";
 }

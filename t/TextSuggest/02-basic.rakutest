@@ -38,8 +38,8 @@ subtest "The default :max-distance", {
         ('abcd',        1, <abcx abxx>),
         ('abcde',       2, <abcxx abxxx>),
         ('abcdefghijk', 4, <abcdefgxxxx abcdefxxxxx>) -> ($word, $edits, ($close, $far)) {
-        { did-you-mean($word, ($far, $close)) }.is.described("did-you-mean allows $edits edits of '$word' by default")
-            .eqv(($close,)) }
+        { did-you-mean($word, ($far, $close)) }.is
+            .described("did-you-mean allows $edits edits of '$word' by default").eqv(($close,)) }
 }
 
 subtest "Case", {

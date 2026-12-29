@@ -45,7 +45,7 @@ subtest "Other modes", {
         "To do: * buy\nmilk and eggs *\nsleep well\n";
     #| :reflow-all can be used with an explicit :!keep-paragraphs
     { wrap-words("a\n\nb", :!keep-paragraphs, :reflow-all) }.is: "a b";
-    #| wrap-words refuses two modes
+    #| wrap-words refuses two modes, :reflow-all and :keep-newlines
     { wrap-words("a", :reflow-all, :keep-newlines) }.is.throws: X::Phaser::PrePost;
 }
 
@@ -70,22 +70,24 @@ subtest "Whitespace", {
 subtest ":prefix", {
     #| :prefix goes before the indentation of each line, but not on blank lines
     { wrap-words("- a b\n\n  - c d\n\nlast\n", :prefix('# ')) }.is: "# - a b\n\n#   - c d\n\n# last\n";
-    #| :prefix counts towards the length of each line
-    { wrap-words("aa bb cc dd ee", :length(7), :prefix('# ')) }.is: "# aa bb\n# cc dd\n# ee";
+    #| :prefix doesn't go on blank lines with :keep-newlines either
+    { wrap-words("a\n\nb\n", :prefix('# '), :keep-newlines) }.is: "# a\n\n# b\n";
+    #| :prefix and indentation count towards the length of each line
+    { wrap-words("  aa bb cc dd ee", :length(10), :prefix('# ')) }.is: "#   aa bb\n#   cc dd\n#   ee";
 }
 
 subtest ":indent", {
     #| :indent(2) puts two spaces before each line, but not on blank lines
     { wrap-words("- a b\n\n  - c d\n\nlast\n", :indent(2)) }.is: "  - a b\n\n    - c d\n\n  last\n";
-    #| wrap-words refuses an :indent and a :prefix that differ
+    #| wrap-words refuses :indent(1) with :prefix('#')
     { wrap-words("a", :indent(1), :prefix('#')) }.is.throws: X::Phaser::PrePost;
 }
 
 subtest "Width on the screen", {
-    for 'a Chinese character' => '日', 'a fullwidth letter' => 'Ａ', 'an emoji' => '🙂', 'an emoji below U+3000' => '⏳',
-        'a flag (two codepoints)' => "\c[flag: France]" -> (:key($kind), :value($wide)) {
-        { wrap-words("$wide $wide x", :length(6)) }.is.described("wrap-words counts $kind as two columns")
-            .eq("$wide $wide\nx") }
+    for 'a Chinese character' => '日', 'a fullwidth letter' => 'Ａ', 'an emoji' => '🙂',
+        'an emoji below U+3000' => '⏳', 'a flag' => "\c[flag: France]" -> (:key($kind), :value($wide)) {
+        { wrap-words("$wide $wide x", :length(6)) }.is
+            .described("wrap-words counts $kind as two columns").eq("$wide $wide\nx") }
 }
 
 #| wrap-words breaks a line at a non-breaking space

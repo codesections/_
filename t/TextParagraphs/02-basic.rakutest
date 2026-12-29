@@ -39,8 +39,12 @@ subtest "Each item of a list is a paragraph", {
             .eqv(("It was\n$line",)) }
 }
 
-#| paragraphs with :!chomp keeps all whitespace
-{ paragraphs("\n  a\nb \n\n\n * c\n\n", :!chomp) }.is.eqv: ("\n  a\nb \n\n\n", " * c\n\n");
+subtest ":!chomp", {
+    #| :!chomp keeps the whitespace around paragraphs
+    { paragraphs("\n  a\nb \n\n\n * c\n\n", :!chomp) }.is.eqv: ("\n  a\nb \n\n\n", " * c\n\n");
+    #| :!chomp keeps a text of blank lines, as one paragraph
+    { paragraphs(" \n\n", :!chomp) }.is.eqv: (" \n\n",);
+}
 
 subtest ":limit", {
     #| :limit(2) gives the first two paragraphs
