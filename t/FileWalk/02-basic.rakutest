@@ -1,97 +1,138 @@
-use _;
-use Test;
-plan 9;
+use _ <&find-files>;
+use _ :Test;
+plan 10;
 
-my $root = $*TMPDIR.add("lowbar-walk-$*PID-{1e9.rand.Int}");
-.parent.mkdir && .spurt('x') for <b.txt a.md sub/c.txt sub/deep/d.txt sub.txt z/e.txt>.map({ $root.add: $_ });
-$root.add('empty').mkdir;
-END { sub remove($_) { if .d && !.l { .dir.map(&remove).eager; .rmdir } else { .unlink }}
-      remove $_ with $root }
+# $root holds the files that most tests look for; all that the tests make is in $world, which goes at the end
+my $world = $*TMPDIR.add(“lowbar-walk-$*PID-{1e9.rand.Int}”);
+my $root  = $world.add(‘root’);
+my @files = <.git/config .hidden a.md b.txt sub/c.txt sub/deep/d.txt sub.txt z/e.txt>;
+.parent.mkdir && .spurt(‘x’) for @files.map({ $root.add: $_ });
+$root.add(‘empty’).mkdir;
+END { sub remove($_) { if .d && !.l { .chmod(0o700); remove($_) for .dir.eager; .rmdir } else { .unlink or .rmdir }}
+      remove $_ with $world }
 
 #| The paths found, relative to the root and with / on every platform
-sub found(|c) { find-files($root, |c).map({ .relative($root).subst('\\', '/', :g) }).List }
+sub found(|options) { find-files($root, |options).map({ .relative($root).subst(‘\\’, ‘/’, :g) }).List }
 
-#| Makes a link in the root, or skips $count tests where that's not possible.  (On Windows, a link to a
+subtest “What is found”, {
+    #| Regular files at every depth, hidden ones too, sorted by name in each directory
+    { found() }.is.eqv(@files.List);
+    #| :test can ask for directories, which come before their contents
+    { found(:test(*.d)) }.is.eqv(<.git empty sub sub/deep z>);
+    #| Nothing in an empty directory
+    { find-files($root.add: ‘empty’).elems }.is(0) }
+
+subtest “:skip”, {
+    #| A skipped directory isn't entered
+    { found(:skip(*.basename eq ‘sub’)) }.is.eqv(<.git/config .hidden a.md b.txt sub.txt z/e.txt>);
+    #| … or listed
+    { found(:skip(*.basename eq ‘sub’), :test(*.d)) }.is.eqv(<.git empty z>);
+    #| :skip applies to files too
+    { found(:skip(/‘.txt’ $/)) }.is.eqv(<.git/config .hidden a.md>);
+    #| :skip can be a junction of tests
+    { found(:skip(any(/‘.md’ $/, *.basename eq ‘sub’))) }.is.eqv(<.git/config .hidden b.txt sub.txt z/e.txt>);
+    #| A junction of strings isn't refused, though it is compared with each whole path and so skips nothing
+    { try found(:skip(any <sub z>)) }.is.eqv(@files.List) }
+
+subtest “A :test or :skip that is a string, a list or a set”, {
+    # (.^name reads nothing, so it's the call itself that has to throw)
+    #| A string for :skip would be compared with each whole path, and is refused at the call
+    { find-files($root, :skip<sub>).^name }.is.throws(X::AdHoc, message => /‘:skip’/);
+    #| … and so is a list
+    { find-files($root, :skip<sub z>).^name }.is.throws(X::AdHoc, message => /‘:skip’/);
+    #| … and a set
+    { find-files($root, :skip(set ‘sub’)).^name }.is.throws(X::AdHoc, message => /‘:skip’/);
+    #| … also for :test
+    { find-files($root, :test<a.md>).^name }.is.throws(X::AdHoc, message => /‘:test’/) }
+
+subtest “The start”, {
+    #| The default is the current directory
+    { indir $root, { find-files(:skip(*.d))».Str } }.is.eqv(<.hidden a.md b.txt sub.txt>);
+    #| A relative start gives relative paths
+    { indir $root, { find-files(‘z’)».Str } }.is.eqv(($*SPEC.catfile(‘z’, ‘e.txt’),));
+    #| A start that is missing is refused at the call
+    { find-files($root.add: ‘missing’).^name }.is.throws(X::IO::Dir, path => $root.add(‘missing’).absolute);
+    #| … and so is one that is a file
+    { find-files($root.add: ‘a.md’).^name }.is.throws(X::IO::Dir, path => $root.add(‘a.md’).absolute) }
+
+subtest “A regex sees the whole path, and so the start too”, {
+    #| The paths found from a relative start in the root, with / on every platform
+    sub found-from(Str $start, |options) {
+        indir $root, { find-files($start, |options)».Str.map(*.subst(‘\\’, ‘/’, :g)).List } }
+    #| :skip(/sub/) leaves out all that is in a start with that name
+    { found-from ‘sub’, :skip(/sub/) }.is.eqv(());
+    #| … and :test(/sub/) finds all of it, directories too
+    { found-from ‘sub’, :test(/sub/) }.is.eqv(<sub/c.txt sub/deep sub/deep/d.txt>) }
+
+subtest “Laziness”, {
+    my $tested = 0;
+    my $paths := find-files($root, :test({ $tested++; True }));
+    #| Nothing is tested before the Seq is read
+    { $tested }.is(0);
+    #| The first path
+    { $paths.head.basename }.is(‘.git’);
+    #| … is found without testing the rest
+    { $tested }.is(1) }
+
+subtest “Changes while the Seq is read”, {
+    my $tree = $world.add(‘changing’);
+    .parent.mkdir && .spurt(‘x’)
+        for <deleted/inner/file renamed/inner/file stays/file stays/inner/file top>.map({ $tree.add: $_ });
+    my @seen;
+    #| The caller may delete or rename each directory as it gets it
+    { for find-files($tree, :test(*.d)) {
+          @seen.push: .basename;
+          if    .basename eq ‘deleted’ { .add(‘inner/file’).unlink; .add(‘inner’).rmdir; .rmdir }
+          elsif .basename eq ‘renamed’ { .rename($world.add(‘elsewhere’)) }}}.is.lives;
+    #| Such a directory isn't entered, and the walk goes on
+    { @seen }.is.eqv([<deleted renamed stays inner>]);
+    #| `.unlink for find-files(…)` deletes every file
+    { .unlink for find-files($tree); find-files($tree).map(*.relative($tree)) }.is.eqv(()) }
+
+#| Makes a link in the root and returns it, or returns Nil where no link can be made.  (On Windows, a link to a
 #| directory is a junction, because the symbolic link that Rakudo makes there can't be followed)
-sub link-or-skip($name, :$to!, :$count!) {
+sub linked(Str $name, Str :$to!) {
     my ($target, $link) = ($to, $name).map: { $root.add: $_ };
     my $made = $*DISTRO.is-win && $target.d
                ?? run(<cmd /c mklink /J>, $link.Str, $target.resolve.Str, :out, :err).so
                !! try $target.symlink($link).so;
-    $made || !skip("cannot make a link here", $count) }
+    $made ?? $link !! Nil }
 
-subtest "What is found", {
-    is-deeply found(), <a.md b.txt sub/c.txt sub/deep/d.txt sub.txt z/e.txt>,
-              "Regular files at every depth, sorted in each directory";
-    is-deeply found(:test(*.d)), <empty sub sub/deep z>, ":test can ask for directories, listed before their contents";
-    is-deeply found(:test(/'.md' $/)), ('a.md',),            ":test can be a regex";
-    is-deeply found(:test(*.basename eq 'c.txt' | 'e.txt')), <sub/c.txt z/e.txt>, ":test can use a junction";
-    is-deeply find-files($root.add: 'empty').List, (),       "Nothing in an empty directory" }
+subtest “Links to directories”, {
+    with linked ‘loop’, :to<.> -> $loop {
+        LEAVE { .unlink or .rmdir given $loop }
+        #| A link to a directory isn't entered, so one that leads upward makes no loop
+        { found() }.is.eqv(@files.List);
+        #| … but :test sees it
+        { found(:test(*.l)) }.is.eqv((‘loop’,));
+        #| A start that is a link is entered
+        { try find-files($loop).elems }.is(+@files) }
+    else { skip ‘cannot make a link here’ }}
 
-subtest ":skip", {
-    is-deeply found(:skip(*.basename eq 'sub')), <a.md b.txt sub.txt z/e.txt>, "A skipped directory isn't entered";
-    is-deeply found(:skip(*.basename eq 'sub'), :test(*.d)), <empty z>,        "… or listed";
-    is-deeply found(:skip(/'.txt' $/)), ('a.md',),                             ":skip applies to files too";
-    is-deeply found(:skip(any(/'.md' $/, *.basename eq 'sub'))), <b.txt sub.txt z/e.txt>, ":skip can be a junction" }
+subtest “Links to files, and to nothing”, {
+    with linked ‘link’, :to<a.md> -> $link {
+        LEAVE $link.unlink;
+        #| A link to a file counts as a file
+        { found().grep(‘link’).elems }.is(1) }
+    else { skip ‘cannot make a link here’ }
+    with linked ‘dangling’, :to<missing> -> $dangling {
+        LEAVE $dangling.unlink;
+        #| A link that leads nowhere isn't a file
+        { found() }.is.eqv(@files.List);
+        #| … but :test sees it
+        { found(:test(*.l)) }.is.eqv((‘dangling’,)) }
+    else { skip ‘cannot make a link here’ }}
 
-subtest "A :test or :skip that is a string or a list", {
-    for \(:skip<sub>), \(:skip<sub z>), \(:skip['sub']), \(:skip(set 'sub')), \(:test<a.md>) -> $options {
-        throws-like { find-files($root, |$options).^name }, Exception, message => /basename/,
-                    "$options.raku() is refused at once, with a hint" }
-    is-deeply found(:test(none(/'.txt' $/, *.d))), ('a.md',), "A junction is not, though it matches no string" }
-
-subtest "The start", {
-    is-deeply find-files($root.Str).map(*.Str).List, find-files($root).map(*.Str).List, "A string is fine";
-    { my $*CWD = $root;
-      is-deeply find-files().head(2)».Str, <a.md b.txt>, "The default is the current directory";
-      is find-files('z').head.Str, 'z'.IO.add('e.txt').Str, "A relative start gives relative paths" }
-    # .^name reads nothing, so it's the call itself that has to throw
-    throws-like { find-files($root.add: 'missing').^name }, X::IO::Dir, "A missing start throws at once";
-    throws-like { find-files($root.add: 'a.md').^name },    X::IO::Dir, "… and so does a file",
-                message => /'not a directory'/ }
-
-subtest "Laziness", {
-    my $tested = 0;
-    my $files := find-files($root, :test({ $tested++; .f }));
-    isa-ok $files, Seq;
-    is $tested, 0,                    "Nothing is tested before the Seq is read";
-    is $files.head.basename, 'a.md',  "The first file";
-    is $tested, 1,                    "… is found without testing the rest" }
-
-subtest "Changes while the Seq is read", {
-    $root.add('gone/inner').mkdir;
-    my @seen;
-    for find-files($root, :test(*.d)) {
-        @seen.push: .basename;
-        if .basename eq 'gone' { .add('inner').rmdir; .rmdir }}
-    is-deeply @seen, [<empty gone sub deep z>], "A directory that the caller deletes isn't entered" }
-
-subtest "Links to directories", {
-    plan 3;
-    if link-or-skip 'loop', :to<.>, :count(3) {
-        LEAVE { .unlink or .rmdir given $root.add('loop') }
-        is-deeply found(), <a.md b.txt sub/c.txt sub/deep/d.txt sub.txt z/e.txt>, "A link isn't entered";
-        is-deeply found(:test(*.l)), ('loop',),                                   "… but :test sees it";
-        is find-files($root.add: 'loop').elems, 6,                                "A start that is a link is entered" }}
-
-subtest "Links to files, and to nothing", {
-    plan 4;
-    if link-or-skip 'link', :to<a.md>, :count(2) {
-        LEAVE $root.add('link').unlink;
-        ok 'link' ∈ found(),          "A link to a file counts as a file";
-        ok 'link' ∈ found(:test(*.l)), "… and as a link" }
-    if link-or-skip 'dangling', :to<missing>, :count(2) {
-        LEAVE $root.add('dangling').unlink;
-        ok 'dangling' ∉ found(),              "A dangling link isn't a file";
-        is-deeply found(:test(*.l)), ('dangling',), "… but :test sees it" }}
-
-subtest "An unreadable directory", {
-    plan 2;
-    given $root.add('sub') {
+subtest “An unreadable directory”, {
+    given $root.add(‘sub’) {
         LEAVE .chmod(0o755);
         .chmod(0);
-        if try .dir.elems { skip "this user can read every directory", 2 }
+        if try .dir.elems { skip ‘this user can read every directory’ }
         else {
             my @seen;
-            throws-like { @seen.push(.basename) for find-files($root) }, X::IO::Dir, "It throws";
-            is-deeply @seen, [<a.md b.txt>], "… when the walk gets there" }}}
+            #| It makes the walk throw
+            { @seen.push(.basename) for find-files($root) }.is.throws(X::IO::Dir);
+            #| … when it gets there, and not before
+            { @seen }.is.eqv([<config .hidden a.md b.txt>]);
+            #| With a :skip for that directory, the walk goes on
+            { found(:skip(*.basename eq ‘sub’)) }.is.eqv(<.git/config .hidden a.md b.txt sub.txt z/e.txt>) }}}
