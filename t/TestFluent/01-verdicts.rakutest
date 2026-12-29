@@ -231,8 +231,9 @@ for @cases Z @printed -> ((:$expected, :$code, :$behaviour, :$line), $printed) {
     is @verdicts.join(', '), $expected, "$behaviour: $code"
         or diag "This is from the table, line $line.  The code printed:\n{$printed.trim}" }
 
-#| The code of those cases whose number and output fulfil the condition
-sub cases-where(&condition) { @printed.pairs.grep({ condition .key, .value }).map({ @cases[.key]<code> }).List }
+#| The code of the first cases whose number and output fulfil the condition
+sub cases-where(&condition) {
+    @printed.pairs.grep({ condition .key, .value }).head(3).map({ @cases[.key]<code> }).List }
 my $line-of-first = $setup.lines + 1;
 is-deeply cases-where(-> $i, $_ { /^^ 'not ok'/ && !.contains("at -e line {$line-of-first + $i}\n") }), (),
     'a failure is reported at the line of the assertion';

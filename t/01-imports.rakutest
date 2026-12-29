@@ -30,10 +30,10 @@ my %both    = |%default, |%test;
 
 plan 15 + %function-of;
 
-#| `use _` imports the function of every sub-package, except those for tests
-{ %default.keys.sort.Array }.is.eqv(@defaults);
-#| `use _ :Test` imports the functions for tests, and no other
-{ %test.keys.sort.Array }.is.eqv(@tests);
+#| `use _` imports the function of every sub-package, except those for tests (these names differ)
+{ (%default.keys (^) @defaults).keys.List }.is.eqv(());
+#| `use _ :Test` imports the functions for tests, and no other (these names differ)
+{ (%test.keys (^) @tests).keys.List }.is.eqv(());
 #| `use _ :ALL` imports what `use _` and `use _ :Test` import (these names differ)
 { differences(imported('use _ :ALL'), %both) }.is.eqv(());
 #| `use _ <&name …>` can import every function there is (these names differ)
