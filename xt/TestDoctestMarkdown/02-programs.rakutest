@@ -10,6 +10,8 @@ my @passes =
     'whose OUTPUT would mean something else in a regex'      =>
         block(‘say q[a "$x" {1} \n @b[] .*]; # OUTPUT: «a "$x" {1} \n @b[] .*»’),
     'that prints its OUTPUT with the line ends of Windows'   => block(‘print "1\r\n2\r\n3\r\n" # OUTPUT: «1␤2␤3»’),
+    'that prints the same line for each of many OUTPUTs'     =>   # (they once took forever)
+        block(“say 1; # OUTPUT: «1»\n” x 40),
     'that prints nothing where OUTPUT is empty'              =>
         block(“print ''; # OUTPUT: «»\nsay 1; # OUTPUT: «1»”),
 
@@ -44,6 +46,8 @@ my @fails =
         block(“say 1; # OUTPUT: «1»\nsay 2; # OUTPUT: «3»”),
     'that prints its OUTPUTs in another order'               =>
         block(“say 1; # OUTPUT: «2»\nsay 2; # OUTPUT: «1»”),
+    'that prints the same line for each of many OUTPUTs, but not the last' =>
+        block(“{“say 1; # OUTPUT: «1»\n” x 40}say 1; # OUTPUT: «2»”),
     'whose OUTPUT would only match as a regex'               => block(‘say 5; # OUTPUT: «.»’),
     'that prints something where OUTPUT is empty'            => block(‘print 5; # OUTPUT: «»’),
     'that prints an empty line where OUTPUT is empty'        => block(‘say ""; # OUTPUT: «»’),

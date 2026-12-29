@@ -29,6 +29,8 @@ my @documents =
             “```rakudoc\n=head1\n```\n\n```raku\nsay 1\n```\n”,
         'takes a config in braces'                            =>
             “<!-- doctest \{hidden => 'my \$x = 7;'} -->\n```raku\nsay \$x # OUTPUT: «7»\n```\n”,
+        'takes a config that ends in a comment'               =>
+            “<!-- doctest :hidden('my \$x = 7;') # note -->\n```raku\nsay \$x # OUTPUT: «7»\n```\n”,
         'takes a config of several lines, with an empty line after the comment' =>
             “<!--doctest hidden => 'my \$x = 3;\nmy \$y = 4;'\n-->\n\n```raku\nsay \$x+\$y # OUTPUT: «7»\n```\n”),
     'not ok' => (
