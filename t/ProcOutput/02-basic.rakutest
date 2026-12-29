@@ -31,9 +31,11 @@ subtest "Arguments and options", {
 subtest "The defaults", {
     my %*ENV = %with-b;
     my $*CWD = $here.parent;
-    #| The program gets %*ENV and $*CWD.  (Its output starts with a byte order mark and ends with e and an accent)
-    { raku '$*OUT.write: Blob.new: 0xEF, 0xBB, 0xBF, |"%*ENV<LOWBAR_B> {"02-basic.rakutest".IO.e} ".encode, 101, 204, 129' }.is:
-        'y True é';
+    #| The program gets %*ENV and $*CWD.  Its output is unchanged, but for the
+    #| byte order mark at its start: \r\n stays, and an e and an accent are one character
+    { raku '$*OUT.write: Blob.new: 0xEF, 0xBB, 0xBF, |"%*ENV<LOWBAR_B> {"02-basic.rakutest".IO.e} ".encode,
+                                   13, 10, 101, 204, 129' }.is:
+        "y True \r\né";
 
     my $program = q:to/END/;
         use Proc::Output;
@@ -71,12 +73,15 @@ subtest "A command that fails", {
         err      => Blob.new(|'disk on fire '.encode, 255).decode('utf8-c8'),
         message  => /'"a b"' .*? 3 .* 'disk on fire'/ }
 
-subtest "A command that is killed", {
-    if $*DISTRO.is-win { skip "Windows has no signals" }
+subtest "A command that fails without a word", {
+    if $*DISTRO.is-win { skip "Windows has no /bin/sh and no signals" }
     else {
-        #| The exception has the signal
-        { output-of '/bin/sh', '-c', 'echo bye >&2; kill -KILL $$' }.is.throws: Failed,
-            exitcode => 0, signal => 9, err => /bye/, message => /'KILL' .* 9 .* bye/ }}
+        #| It's noticed all the same, and the message is one line
+        { output-of '/bin/sh', '-c', 'exit 1' }.is.throws: Failed,
+            exitcode => 1, signal => 0, err => '', message => /^ \N+ $/;
+        #| If it was killed, the exception has the signal
+        { output-of '/bin/sh', '-c', 'kill -KILL $$' }.is.throws: Failed,
+            exitcode => 0, signal => 9, message => /'KILL' .* 9/ }}
 
 subtest "A command that can't be started", {
     #| There's no such program (and so nobody to read :in)
