@@ -16,6 +16,10 @@ subtest "Results are remembered", {
     { memoize(-> $a, :$b { $a, $b })(1, :b(2)) }.is.eqv: (1, 2) }
 
 subtest "Different arguments", {
+    my @square[2;2] = (1, 2), (3, 4);
+    my @column[4;1] = (1,), (2,), (3,), (4,);
+    my int @wide[2;1;2];
+    my int @tall[2;2;1];   # differs from @wide only in its .shape
     my $runs  = 0;
     my &f     = memoize -> |call { $runs++; call.raku };
     my @calls = \(1), \("1"), \(1.0), \(<1>), \(True), \(Int), \(Any), \(Int:D), \(Callable), \(""),
@@ -24,7 +28,8 @@ subtest "Different arguments", {
                 \("a", ("b", "c")), \("a|Str|b", "c"), \("a", "b|Str|c"), \(:a), \(:!a), \((a => 1)),
                 \({ a => 1 }), \(Map.new((a => 1))), \(:a(1), :b(2)), \(:a(2), :b(1)), \({ a => 1, b => 2 }),
                 \({ a => 2, b => 1 }), \(set(1)), \(set("1")), \(bag(1, 1)), \(Buf.new(1)), \(Blob.new(1)),
-                \(array[int].new(1)), \(1..2), \(any(1, 2)), \(all(1, 2)), \(any([1], [2])), \(any([1], [3]));
+                \(array[int].new(1)), \(1..2), \(any(1, 2)), \(all(1, 2)), \(any([1], [2])), \(any([1], [3])),
+                \(@square), \(@column), \(@wide), \(@tall);
     for @calls -> $call {
         { f |$call }.is.described("A call with $call.raku() gets its own result").eq: $call.raku }
     for @calls -> $call {
@@ -36,10 +41,12 @@ subtest "Different arguments", {
     { count([1, 2]), count($[1, 2]) }.is.eqv: (2, 1) }
 
 subtest "Equal arguments", {
-    my $five = 5;
+    my ($five, $set, $pair) = 5, set(1, 2), (a => 1);
     for ('named arguments in another order',     \(:a(1), :b(2)),          \(:b(2), :a(1))),
         ('nested containers with equal contents', \([1, { a => [2] }]),     \([1, { a => [2] }])),
         ('a variable and its value',             \($five),                 \(5)),
+        ('a Set in a variable and a bare one',   \($set),                  \(set(1, 2))),
+        ('a Pair in a variable and a bare one',  \($pair),                 \((a => 1))),
         ('hashes filled in another order',       \(%('a'..'z' Z=> 1..26)), \(%(('a'..'z' Z=> 1..26).reverse))),
         ('Junctions of equal containers',        \(any([1], 2)),           \(any([1], 2))) -> ($what, $a, $b) {
         my &f = counter;
@@ -70,6 +77,9 @@ subtest "A container that has changed is a different argument", {
     { <m km m>.map: { unit-of [1, 2] but Unit($_) } }.is.eqv: <m km m>;
     #| Hashes with equal contents but another role mixed in are different arguments
     { <m km m>.map: { unit-of %(a => 1) but Unit($_) } }.is.eqv: <m km m>;
+    my &h = counter;
+    #| Junctions with equal values but another number mixed in are different arguments
+    { h(any(1, 2) but 5), h(any(1, 2) but 6) }.is.eqv: (1, 2);
     #| A lazy list can't be compared, and the error says that &memoize had to
     { counter()(my @ = lazy 1..∞) }.is.throws: X::Cannot::Lazy, action => /memoize/ }
 
@@ -81,7 +91,12 @@ subtest "Objects of other classes match only themselves", {
     { f($p), f($q), f($p) }.is.eqv: (1, 2, 1);
     my &g = counter;
     #| A Junction with an object gets its own result again, and one with an equal object doesn't get it
-    { g(any $p, 1), g(any $q, 1), g(any $p, 1) }.is.eqv: (1, 2, 1) }
+    { g(any $p, 1), g(any $q, 1), g(any $p, 1) }.is.eqv: (1, 2, 1);
+    class Bare is Mu { }
+    my &h = counter;
+    my ($r, $s) = Bare.new xx 2;
+    #| An object whose class is Mu's child, not Any's, gets its own result again, and another one doesn't get it
+    { h($r), h($s), h($r) }.is.eqv: (1, 2, 1) }
 
 subtest "Results", {
     #| What the second call of a function that returns the value gives, and how often the function ran
