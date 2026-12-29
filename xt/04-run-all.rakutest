@@ -8,7 +8,7 @@ my %good =
     'skip'               => 'use Test; plan 2; skip "no network"; ok 1',
     'skip-all'           => 'use Test; plan skip-all => "no network"; ok 0',
     'uses-lib'           => 'use Test; use Only::Here; plan 1; ok only-here',
-    'noisy'              => 'use Test; plan 1; note "a warning"; say "ok, then"; ok 1',
+    'noisy'              => 'use Test; plan 1; note "a warning"; $*OUT.write(Buf.new(255, 10)); say "ok, then"; ok 1',
     'below/below/nested' => 'use Test; plan 1; ok 1';
 my %bad =
     'in-subtest'         => 'use Test; plan 1; subtest "s", { plan 2; ok 1, "good-inner"; ok 0, "bad-inner" }',
@@ -18,7 +18,7 @@ my %bad =
     'only-stdout'        => 'say "1..1\nnot ok 1 - bad-stdout"',
     'values'             => 'use Test; plan 2; ok 1, "good-name"; is "came", "wanted", "bad-name"',
     'huge'               => 'use Test; plan 2; is "a" x 1_000_000, "b"; is "a\n" x 100_000, "b"',
-    'stopped'            => 'use Test; plan 3; ok 1; sub tool { say "last-words"; exit }; tool; ok 1; ok 1',
+    'stopped'            => 'use Test; plan 2; ok 1; sub tool { .say for ^20; say "last-words"; exit }; tool; ok 1',
     'stopped-no-plan'    => 'use Test; ok 1; exit; done-testing',
     'stopped-in-subtest' => 'use Test; plan 1; subtest "s", { ok 0; exit }',
     'looks-like-tap'     => 'use Test; plan 2; ok 1; say "ok 2 of these"; exit',
