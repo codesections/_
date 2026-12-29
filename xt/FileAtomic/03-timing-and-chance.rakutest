@@ -1,0 +1,75 @@
+use _ <&spurt-atomically &with-tempdir>;
+use _ :Test;
+plan 4;
+
+# What is slow or depends on timing, and what t/FileAtomic relies on in Rakudo's random numbers.  That directory has
+# the tests that every installation runs
+
+my $root = $?FILE.IO.parent(3);
+
+#| A subtest with a new directory to write in, which goes when the subtest ends
+sub subtest-in-dir(Str $description, &tests) { subtest $description, { with-tempdir &tests } }
+#| Whether $text is one of the complete versions that the writers below write: one letter $size times, and a newline
+sub is-whole(Str $text, Int :$size!) { $text eq $text.substr(0, 1) x $size ~ “\n” }
+
+# On Windows, a write fails (and leaves the file whole) while somebody has the file open
+my $writer = ‘use _ <&spurt-atomically>;
+              my ($file, $letter, $size, $times) = @*ARGS;
+              say "started";
+              for ^$times { CATCH { default { .rethrow unless $*DISTRO.is-win }}
+                            spurt-atomically($file, $letter x $size ~ "\n") }’;
+#| A program that writes $letter $size times to $file, and that $times times
+sub writing(IO::Path $file, Str $letter, Int :$size!, Int :$times!) {
+    Proc::Async.new($*EXECUTABLE, “-I$root”, ‘-e’, $writer, ~$file, $letter, $size, $times) }
+
+subtest-in-dir “Three programs and a thread replace a file that is read meanwhile”, -> $dir {
+    my $file = $dir.add(‘file’);
+    my $size = 300_000;
+    spurt-atomically $file, ‘z’ x $size ~ “\n”;
+    my @writers = <a b c>.map({ given writing($file, $_, :$size, :40times) { .stdout.tap; .start } });
+    @writers.push: start { for ^40 { CATCH { default { .rethrow unless $*DISTRO.is-win }}
+                                     spurt-atomically($file, ‘t’ x $size ~ “\n”) }
+                           True };
+    my %reads = :0torn, :0failed;
+    while @writers.grep({ .status ~~ Planned }) {
+        with try $file.slurp { %reads<torn>++ unless is-whole($_, :$size) }
+        else                 { %reads<failed>++ }}
+    my @ended = await @writers;
+
+    #| Every read gets the whole of one writer's contents, never an empty file or a part
+    { %reads<torn> }.is(0);
+    #| The file is whole at the end
+    { is-whole $file.slurp, :$size }.is.true;
+    if $*DISTRO.is-win { skip ‘on Windows a file that somebody has open cannot be replaced’ }
+    else { #| No read fails, and no writer
+           { (%reads<failed>, @ended.grep(!*).elems) }.is.eqv((0, 0)) }
+    #| No other file is left
+    { $dir.dir».basename }.is.eqv((‘file’,)) }
+
+subtest-in-dir “A program that is killed while it writes”, -> $dir {
+    my $file = $dir.add(‘file’);
+    my $size = 20_000_000;   # so that most of the program's time goes into writing
+    spurt-atomically $file, ‘z’ x $size ~ “\n”;
+    my @whole = (^6).map: -> $n {
+        my $program = writing $file, ‘k’, :$size, :times(1_000_000);
+        react { whenever $program.stdout.lines { sleep $n × .017; $program.kill(SIGKILL) }
+                whenever $program.start        { done }}
+        is-whole $file.slurp, :$size }
+    #| After each of 6 kills, at different moments, the file is whole
+    { @whole.grep(?*).elems }.is(6) }
+
+subtest-in-dir “Several files at once”, -> $dir {
+    await (^8).map: -> $n { start { spurt-atomically $dir.add(“file-$n”), “contents $_ of $n” for ^25 } };
+    #| 8 threads each write their own file 25 times, and leave nothing else
+    { $dir.dir.sort.map({ .basename => .slurp }) }.is.eqv((^8).map({ “file-$_” => “contents 24 of $_” }).List) }
+
+subtest-in-dir “The same seed gives the new file the same name”, -> $dir {
+    # t/FileAtomic needs this for its test of a name that is taken, which it skips otherwise
+    $dir.add(‘directory’).mkdir;
+    sub new-file { srand 20261228; try spurt-atomically $dir.add(‘directory’), ‘x’; $!.?from }
+    new-file;
+    my @names = new-file() xx 5;
+    #| The exception for a rename that fails tells the name
+    { @names.grep(*.defined).elems }.is(5);
+    #| From the second attempt of a program on, every attempt has the same one
+    { @names.map({ $_ // ‘’ }).unique.elems }.is(1) }
