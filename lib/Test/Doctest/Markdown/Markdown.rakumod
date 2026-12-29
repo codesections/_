@@ -30,9 +30,9 @@ multi doctest(Str $markdown, :$file-name = ‘<anon>’) is test-assertion {
         my $dedented = $code.subst(/^^ <[\h>]> ** {0..$open<margin>.chars}/, ‘’, :g);
         my @expected = $code.comb(/‘# OUTPUT: «’ <( <-[»]>* )> ‘»’/)».trans(‘␤’ => “\n”);
         my $readable = @expected == $code.comb(/:i ‘#’ <[|=]>? \h* ‘output’ s? \h* <[:«]>/);   # also if not quite right
-        my (:$status, :$printed, :$finished) := ran($dedented, |Map.new(($comment<config> // ‘’).Str.EVAL // ()));
+        my (:$status, :$printed, :$finished) := ran($dedented, |“%({$comment<config> // ‘’})”.EVAL);
 
-        ok $status == 0 && $finished && $readable && in-order($printed, @expected),
+        ok $status == 0 && $finished && $readable && in-order($printed.lines, @expected),
            “{@expected ?? ‘Output matches’ !! ‘No exceptions thrown in’} $block”
         or diag join “\n”, (“expected: @expected.join(‘ … ’)” if @expected),
                           (‘an OUTPUT comment is not of the form # OUTPUT: «…»’ if !$readable),
@@ -42,14 +42,15 @@ multi doctest(Str $markdown, :$file-name = ‘<anon>’) is test-assertion {
         for $parsed<stray>.list;
 }
 
-#| Whether the expected texts are whole lines of what was printed, with any lines between them, but
-#| with none before or after an empty text
-sub in-order(Str $printed, @expected) {
-    my sub whole-lines($_) { .lines.map({ “$_\n” }).join }
-    my @parts   = ‘^’, |@expected.map({ $_ && “^^ {whole-lines($_).raku}” }), ‘$’;
-    my @gaps    = @parts.rotor(2 => -1).map({ .all ?? ‘.*’ !! ‘’ });   # none next to an empty text
-    my $pattern = roundrobin(@parts, @gaps).flat.join(‘ ’);
-    whole-lines($printed) ~~ /^ <$pattern>/
+#| Whether the expected texts are whole lines of the printed ones, in order, with none printed where one is empty
+sub in-order(@printed, @expected) {
+    my @ends   = 0;                  # after how many lines the text before can end
+    my @starts = 0 .. @printed;      # … and this one can start
+    for @expected».lines -> @text {  # (a regex could take forever: it tries every combination of equal lines)
+        @ends   = @starts.grep({ @printed[$_ ..^ $_ + @text] ~~ @text }).map(* + @text) if @text;
+        @starts = @text && @ends ?? @ends[0] .. @printed !! @ends;
+    }
+    @printed.elems ∈ @starts
 }
 
 #| What the code prints, its exit status, and whether it ran to its end.  It is run as a program of its
@@ -63,8 +64,7 @@ sub ran(Str $code, Str :$hidden = ‘’) {
     my $end     = “[end of block {(^10¹⁵).pick}]”;
     my $proc    = run $*EXECUTABLE, |@lib, ‘-e’, $version ~ “\@*ARGS.shift.EVAL; print '$end'”, $program,
                       :merge, :bin;
-    my $bytes   = $proc.out.slurp(:close);
     # (utf8-c8 can split the \r\n of Windows in two; and after a \r\n, &diag wouldn't put a # before the next line)
-    my $printed = ((try $bytes.decode) // $bytes.decode(‘utf8-c8’)).subst(“\r\n”, “\n”, :g);
+    my $printed = ((try .decode) // .decode(‘utf8-c8’)).subst(“\r\n”, “\n”, :g) given $proc.out.slurp(:close);
     %(:printed($printed.subst($end, ‘’)), :finished($printed.contains($end)), :status($proc.exitcode || $proc.signal))
 }
