@@ -26,6 +26,8 @@ my $setup = q:to/END/;
 #   no       `not ok`, and `ok` with .isn't
 #   neither  `not ok`, with .isn't too
 # After two spaces comes the code.  What follows after two more are the ends of the chain, to be tried one by one.
+# A line that begins with `# ` describes the tests below it.
+# The chains with `a => 1` are assigned, since otherwise they would die anyway, for want of a test at their end.
 my $first-line = $?LINE + 2;
 my $table = q:to/END/;
     # .true and .ok pass if the result is true
@@ -132,7 +134,7 @@ my $table = q:to/END/;
     not ok, ok  { die 'x' }.is.true or { 5 }.is(5)
     not ok, ok  { 5 }.is(6) or { 5 }.is(5)
 
-    # The exception is shown (see below)
+    # A block that calls a sub which dies or fails has failed, with .isn't too
     not ok  { throws-here }.isn't.eq(5)
     not ok  { fails-here }.isn't.eq(5)
 
@@ -167,13 +169,17 @@ my $table = q:to/END/;
     not ok  { 5 }.isn't(5)
     ok      {; (a => 1) }.is((a => 1))
 
-    # .not inverts the chain so far, and leaves the one it is called on as it was
-    ok      { 5 }.is.not.eq(6)
+    # .not inverts the test
+    ok  { 5 }.is.not.eq(6)
+
+    # A second .not cancels the first
     not ok  { 5 }.is.not.not.eq(6)
+
+    # .not leaves the chain that it is called on as it was
     not ok  my $chain = { 5 }.is; my $not = $chain.not; $chain.eq(6)
 
     # Only a test runs the block, and only once
-    ok  my $n = 0; my $chain = { ++$n }.is; { $n }.is(0); $chain = Nil
+    ok  my $n = 0; my $chain = { ++$n }.is; { $n }.is(0)
     ok  my $n = 0; { ++$n }.is(1)
     ok  my $n = 0; { ++$n }.is.eqv(1)
     ok  my $n = 0; { ++$n }.is.cmp('==', 1)
@@ -193,11 +199,17 @@ my $table = q:to/END/;
     # The expected value is not turned into text, which can be slow or impossible, if a comment describes the test
     ok - from a comment  my $it = Unprintable.new; #|(from a comment) { $it }.is.eqv($it)
 
-    # .described describes the test, wherever it stands in the chain, and in place of a comment
+    # .described can describe a test at run time
     ok - n is 2, not ok - n is 3  for 2, 3 -> $n { { $n }.is.described("n is $n").eq(2) }
-    ok - mine      { 5 }.isn't.described('mine').eq(6)
-    ok - mine      { 5 }.is.described('mine').not.eq(6)
-    ok - mine      #|(from a comment) { 5 }.is.described('mine').eq(5)
+
+    # .described can stand after .isn't, and before .not
+    ok - mine  { 5 }.isn't.described('mine').eq(6)
+    ok - mine  { 5 }.is.described('mine').not.eq(6)
+
+    # .described wins over a comment
+    ok - mine  #|(from a comment) { 5 }.is.described('mine').eq(5)
+
+    # .described describes a test whose block dies
     ok - mine      { die 'x' }.is.described('mine').dies
     not ok - mine  { die 'x' }.is.described('mine').eq(5)
     END
@@ -242,7 +254,7 @@ is-deeply cases-where(-> $i, $_ { .contains('Fluent.rakumod') }), (),
 
 for 'throws-here' => 'it threw', 'fails-here' => 'it failed' -> (:key($sub), :value($message)) {
     like @printed[@cases.first(*<code>.contains("\{ $sub }"), :k)], / $message \n \N* "$sub at -e line" /,
-        "a test whose block calls $sub shows the message, and the line it comes from" }
+        "a test whose block calls $sub shows its message, '$message', and then a line with '$sub at -e line'" }
 
 like printed-by('use _ :Test; { die "it threw" }.is.eq(5)', :die-on-fail(1)), /'it threw'/,
     'the exception is shown also when RAKU_TEST_DIE_ON_FAIL ends the program at that test';

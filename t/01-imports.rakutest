@@ -19,9 +19,14 @@ sub imported(Str $use) {
     "$use; MY::.pairs.grep(*.key.starts-with: '&').map(\{ .key => .value.WHICH.Str }).Hash".EVAL }
 #| The names of those functions
 sub names(Str $use) { imported($use).keys.sort.Array }
-#| The names that only one of two such hashes has, or that stand for another function in each
-sub differences(%a, %b) {
-    (|%a.keys, |%b.keys).unique.sort.grep({ (%a{$_} // '') ne (%b{$_} // '') }).List }
+#| How the names in a list differ from the expected ones: none missing and none unexpected gives ()
+sub mismatches(@got, :@expected) {
+    (|(@expected (-) @got).keys.sort.map({ "missing: $_" }),
+     |(@got (-) @expected).keys.sort.map({ "unexpected: $_" })).List }
+#| The same for two results of &imported, where a name can also stand for another function than expected
+sub differences(%got, :%expected) {
+    my @others = %got.keys.grep({ %expected{$_}:exists && %got{$_} ne %expected{$_} });
+    (|mismatches(%got.keys, :expected(%expected.keys)), |@others.sort.map({ "another function: $_" })).List }
 
 # (Each `use _` takes a while, so these are used several times)
 my %default = imported 'use _';
@@ -30,14 +35,14 @@ my %both    = |%default, |%test;
 
 plan 15 + %function-of;
 
-#| `use _` imports the function of every sub-package, except those for tests (these names differ)
-{ (%default.keys (^) @defaults).keys.List }.is.eqv(());
-#| `use _ :Test` imports the functions for tests, and no other (these names differ)
-{ (%test.keys (^) @tests).keys.List }.is.eqv(());
-#| `use _ :ALL` imports what `use _` and `use _ :Test` import (these names differ)
-{ differences(imported('use _ :ALL'), %both) }.is.eqv(());
-#| `use _ <&name …>` can import every function there is (these names differ)
-{ differences(imported("use _ <{|@defaults, |@tests}>"), %both) }.is.eqv(());
+#| `use _` imports the function of every sub-package, except those for tests
+{ mismatches(%default.keys, :expected(@defaults)) }.is.eqv(());
+#| `use _ :Test` imports the functions for tests, and no other
+{ mismatches(%test.keys, :expected(@tests)) }.is.eqv(());
+#| `use _ :ALL` imports what `use _` and `use _ :Test` import
+{ differences(imported('use _ :ALL'), :expected(%both)) }.is.eqv(());
+#| `use _ <&name …>` can import every function there is
+{ differences(imported("use _ <{|@defaults, |@tests}>"), :expected(%both)) }.is.eqv(());
 #| `use _ <&dbg>` imports &dbg alone
 { names 'use _ <&dbg>' }.is.eqv(['&dbg']);
 #| `use _ <&_>` imports the term &_
@@ -52,8 +57,8 @@ for %function-of.sort -> (:key($package), :value($function)) {
       .out.slurp(:close) }.is.like(/^ 'ok 1'/);
 
 my $use-each = %function-of.keys.sort.map({ "use $_;" }).join(' ');
-#| `_` exports the very functions of the sub-packages (these differ), or older Rakudos would see a clash
-{ differences(%default, imported($use-each)) }.is.eqv(());
+#| `_` exports the very functions of the sub-packages, or older Rakudos would see a clash
+{ differences(%default, :expected(imported($use-each))) }.is.eqv(());
 #| `use _` can stand beside a `use` of each sub-package
 { "use _; $use-each".EVAL }.is.lives;
 #| `use _ <&name …>` can stand beside a `use` of each sub-package, and beside `use _`
