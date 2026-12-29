@@ -25,7 +25,7 @@ subtest “What is found”, {
     { find-files($root.add: ‘empty’).List }.is.eqv(()) }
 
 subtest “The start”, {
-    #| Without a start, find-files walks the current directory
+    #| Without a start, find-files(:skip(*.d)) returns only the files directly in the current directory
     { indir $root, { find-files(:skip(*.d))».Str } }.is.eqv(<.hidden a.md b.txt sub.txt>);
     #| A relative start gives relative paths, also where the Seq is read after the current directory has changed
     { (indir $root, { find-files(‘z’) })».Str }.is.eqv(($*SPEC.catfile(‘z’, ‘e.txt’),));
