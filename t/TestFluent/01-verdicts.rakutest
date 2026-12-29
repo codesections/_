@@ -28,7 +28,7 @@ my $program = q:to/END/;
     class Unprintable { method raku { die 'no .raku' } }
     sub failing { fail X::Mine.new }
 
-    holds  { 5 },                 { .true }, { .ok }, { .eq(5) }, { .eq(4|5) };
+    holds  { 5 },                 { .true }, { .ok }, { .eq(5) }, { .eq('5') }, { .eq(4|5) };
     not-so { 5 },                 { .eq(6) }, { .eq(3|4) };
     holds  { Str },               { .eq(Str) };
     not-so { 0 },                 { .true }, { .ok };
@@ -69,7 +69,7 @@ my $program = q:to/END/;
 
     # A result that could not be computed proves nothing, not even that it isn't 5
     refuses { die 'x' }, { .true }, { .ok }, { .eq(5) }, { .like(/5/) }, { .eqv(5) }, { .deeply(5) }, { .cmp('==', 5) };
-    refuses { die 'x' }, { .isa(Str) }, { .isa('Str') }, { .does(Tagged) }, { .can('tag') };
+    refuses { die 'x' }, { .isa(Str) }, { .isa('Str') }, { .does(Tagged) }, { .can('tag') }, { .approx(5) };
     # A chain without a test at its end checks nothing
     refuses { 5 }, { .self }, { .not };
     # A named argument that would be ignored looks like a check that passed
@@ -77,6 +77,7 @@ my $program = q:to/END/;
     refuses { 5 }, { .eq(5, :message(/x/)) }, { .like(/5/, :message(/x/)) }, { .cmp('==', 5, :message(/x/)) };
     refuses { 5 }, { .eqv(5, :message(/x/)) }, { .deeply(5, :message(/x/)) }, { .approx(5, :tolerance(1)) };
     refuses { 5 }, { .isa(Int, :message(/x/)) }, { .does(Real, :message(/x/)) }, { .can('abs', :message(/x/)) };
+    refuses { 5 }, { .not(:message(/x/)).eq(6) };
     # … and one of the wrong kind would never match
     refuses { 5 }, { .does('Real') }, { .does(5) }, { .isa(5) }, { .cmp('no-such-op', 5) };
     gives 'ok', { { { 5 }.is.cmp('no-such-op', 5) }.is.throws(Exception, :message(/'no-such-op'/)) };
