@@ -1,0 +1,10 @@
+use _ :Test;
+use _ <&retry>;
+plan 1;
+
+subtest "By default, the waits are 1 and 2 seconds", {
+    my @starts;
+    try retry { @starts.push: now; die };
+    # Only lower bounds, since a busy machine can make any wait longer; .95 since a clock can be a little off
+    { @starts[1] - @starts[0] }.is.cmp: '≥', .95;
+    { @starts[2] - @starts[1] }.is.cmp: '≥', 1.95 }
