@@ -16,7 +16,7 @@ my %bad =
     'todo-in-name'       => 'use Test; plan 1; ok 0, "# TODO"; exit',
     'status-0'           => 'use Test; plan 3; ok 0; ok 1; ok 1; exit 0',
     'only-stdout'        => 'say "1..1\nnot ok 1 - bad-stdout"',
-    'values'             => 'use Test; plan 2; ok 1, "good-name"; is "came", "wanted", "bad-name"',
+    'values'             => 'use Test; plan 2; ok 1, "good-name";' ~ "\n" ~ 'is "came", "wanted", "bad-name"',
     'huge'               => 'use Test; plan 2; is "a" x 1_000_000, "b"; is "a\n" x 100_000, "b"',
     'stopped'            => 'use Test; plan 2; ok 1; sub tool { .say for ^20; say "last-words"; exit }; tool; ok 1',
     'stopped-no-plan'    => 'use Test; ok 1; exit; done-testing',
@@ -28,6 +28,7 @@ my %bad =
     'plan-0'             => 'use Test; plan 0',
     'bail-out'           => 'use Test; plan 2; ok 1; bail-out "no use"',
     'dies'               => 'use Test; plan 2; ok 1; die "died-of-this"',
+    'dies-after-many'    => 'use Test; plan 31; ok 0, "failure-$_" for 1..30; die "died-after-many"',
     'no-compile'         => 'use Test; plan 1; ok $undeclared',
     'empty'              => '',
     'below/below/deep'   => 'use Test; plan 1; ok 0',
@@ -42,46 +43,96 @@ sub create(Str $path, Str $text) { given $root.add($path) { .parent.mkdir; .spur
 create "t/good/$_.rakutest", %good{$_} for %good.keys;
 create "xt/bad/$_.rakutest", %bad{$_}  for %bad.keys;
 create 't/language/is-6e.rakutest', 'use Test; plan 1; ok CORE::<&snitch>:exists';
+create 't/broken/broken-1.rakutest', 'use Bad::Syntax; use Test; plan 1; ok 1';
+create 't/broken/broken-2.rakutest', 'use Loads::Bad; use Test; plan 1; ok 1';
+# After its last test, so that nothing but the hang shows it. What it starts holds its output, and outlives it
+create 'slow/hangs.rakutest', 'use Test; plan 1; ok 1; run $*EXECUTABLE, "-e", "sleep 60", :cwd($*TMPDIR)';
+create 'going/waits.rakutest', 'use Test; plan 1; sleep .1 until "go".IO.e; ok 1';
+create 'going/prints.rakutest', 'use Test; plan 1; ok 1; say "x" x 100_000 for ^300; sleep 200';
 create 'none/x.raku', 'say 1';
-create 'META6.json', '{ "name": "Only::Here", "provides": { "Only::Here": "lib/Only/Here.rakumod" } }';
+create 'META6.json', '{ "name": "Only::Here", "provides": { "Only::Here": "lib/Only/Here.rakumod",
+                       "Bad::Syntax": "lib/Bad/Syntax.rakumod", "Loads::Bad": "lib/Loads/Bad.rakumod" } }';
 create 'lib/Only/Here.rakumod', 'unit module Only::Here; sub only-here is export { True }';
+create 'lib/Bad/Syntax.rakumod', 'unit module Bad::Syntax; sub f { $not-declared }';
+create 'lib/Loads/Bad.rakumod', 'unit module Loads::Bad; use Bad::Syntax;';
 create 't/run-all.raku', $?FILE.IO.parent(2).add('t/run-all.raku').slurp;
 
 #| The exit status and the output of a run
 sub run-all(*@args) {
     my $proc = run $*EXECUTABLE, 't/run-all.raku', '--jobs=3', |@args, :cwd($root), :out, :merge;
-    my $out  = $proc.out.slurp(:close);
+    my $out  = $proc.out.slurp(:close).trans('\\' => '/');   # (for the paths on Windows)
     $proc.exitcode, $out }
-#| The files that some output names, without their directories
-sub named(Str $output) {
-    # (A regex takes minutes to find that there is no name in a line of 1 MB)
-    $output.lines.grep(*.chars < 1000)».comb(/<[\w-]>+ <before '.rakutest'>/).flat.unique.sort.List }
+#| The files that a run reports as failed, without their directories
+sub failed(Str $output) {
+    $output.lines.map({ ~$0 if .starts-with('FAILED ') && /(<[\w-]>+) '.rakutest:'/ }).sort.List }
 
-plan 9;
+plan 12;
 
 subtest 'A run of everything, some of it bad', {
-    plan 6;
+    plan 10;
     my ($status, $output) = run-all;
-    isnt $status, 0, 'fails';
-    is-deeply named($output), (|%bad.keys.map(*.IO.basename), 'is-6e').sort.List, 'names the bad files only';
-    my @shown = <bad-inner bad-stdout bad-name wanted came last-words died-of-this $undeclared>;
+    isnt $status, 0, 'A run with bad files fails';
+    is-deeply failed($output), (|%bad.keys.map(*.IO.basename), 'is-6e', 'broken-1', 'broken-2').sort.List,
+              'It reports the bad files, and only those';
+    my @shown = |<bad-inner bad-stdout wanted came last-words died-of-this $undeclared died-after-many>,
+                'xt/bad/values.rakutest:2: bad-name', |(1..30).map({ "failure-$_\n" });
     is-deeply @shown.grep({ !$output.contains($_) }).List, (),
-              'shows the names of failed tests, both values, and the end of a file that stopped';
-    is-deeply <good-name good-inner>.grep({ $output.contains($_) }).List, (), '… but no passed test beside them';
-    cmp-ok $output.chars, '<', 30_000, 'cuts huge values';
-    cmp-ok $output.lines.elems, '<', 400, '… and long ones' }
+              'It shows each failed test with its line, both values, and the end of a file that stopped';
+    is-deeply <good-name good-inner>.grep({ $output.contains($_) }).List, (), 'It shows no passed test';
+    is $output.lines.grep(*.contains('$not-declared')).elems, 2,
+       'It shows the error in a module once (the message and the code), not for each file that loads it';
+    is-deeply $output.comb(/^^ \h+ 'as in ' <( \N+/).map(*.IO.parent.basename).List, ('broken',),
+              'It refers to the report of another file only for an error in a module that both load';
+    ok !$output.contains($root.basename), 'Its paths are relative to the current directory';
+    ok !$output.contains("\e"), 'It has no colours where the output is no terminal';
+    cmp-ok $output.chars, '<', 30_000, 'It cuts huge values';
+    cmp-ok $output.lines.elems, '<', 400, 'It cuts values of many lines' }
 
 subtest 'A run of good files', {
     plan 2;
     my ($status, $output) = run-all 't/good';
-    is $status, 0,             'passes' or diag $output;
-    is $output.lines.elems, 1, 'prints one line' or diag $output }
+    is $status, 0, 'A run of good files passes' or diag $output;
+    like $output, /^ "{+%good} of {+%good} test files passed" \N* \n $/, 'It prints one line, with their number' }
+
+subtest 'A file that hangs', {
+    plan 4;
+    my $start = now;
+    my ($status, $output) = run-all '--timeout=10', 'slow', |<planned skip todo>.map({ "t/good/$_.rakutest" });
+    cmp-ok now - $start, '<', 55, 'The run ends without waiting for the file, or for what that started';
+    isnt $status, 0, 'The run fails';
+    is-deeply failed($output), ('hangs',), 'The run names the file';
+    like $output, /^^ '3 of 4 test files passed (slowest: slow/hangs.rakutest'/,
+         'The run says how many files passed, and which was the slowest' }
+
+subtest 'A run that is not over', {
+    plan 1;
+    my $runner = Proc::Async.new: $*EXECUTABLE, 't/run-all.raku', '--jobs=3', '--timeout=100',
+                                  'going', 'xt/bad/empty.rakutest';
+    my $both = Promise.new;
+    my @failed;
+    $runner.stdout.lines.tap({ @failed.push($_) if .starts-with('FAILED');
+                               $both.keep if @failed == 2 && !$both });
+    my $end = $runner.start(:cwd($root));
+    await Promise.anyof($both, Promise.in(60));
+    is-deeply failed(@failed.join("\n")), <empty prints>,
+              'It has shown the files that failed, and stopped one that prints without end';
+    create 'go', '';                           # which ends the file that waits, and so the run
+    await($end).so }
+
+subtest 'The command that the last line gives', {
+    plan 2;
+    my ($, $output) = run-all '--language=6.e.PREVIEW', '--timeout=500', 't/language',
+                                  'xt/bad/values.rakutest', 'xt/bad/empty.rakutest';
+    my @args = $output.lines.tail.split(' t/run-all.raku ').tail.words;
+    is-deeply @args.List, <--language=6.e.PREVIEW --timeout=500 xt/bad/empty.rakutest xt/bad/values.rakutest>,
+              'It has the failed files, the --language and the --timeout';
+    is-deeply failed(run-all(|@args)[1]), <empty values>, 'It runs the failed files' }
 
 is run-all('--language=6.e.PREVIEW', 't/language', 't/good')[0], 0, '--language sets the version of Raku';
-is run-all('t/good/planned.rakutest')[0], 0, 'One file can be named';
+is run-all('t/good/planned.rakutest')[0], 0, 'A run of one good file passes';
 isnt run-all('t/good', 'xt/bad/empty.rakutest')[0], 0, 'A bad file beside a good directory fails';
 isnt run-all('t/good', 't/god')[0],  0, 'A path that does not exist fails, also beside one that does';
-isnt run-all('t/good', 'none')[0],   0, '… and so does a directory without test files';
-isnt run-all('t/good', 'none/x.raku')[0], 0, '… and a file that is no test';
+isnt run-all('t/good', 'none')[0],   0, 'A directory without test files fails';
+isnt run-all('t/good', 'none/x.raku')[0], 0, 'A file that is no test fails';
 $root.add('xt').rename($root.add('moved'));
 isnt run-all()[0], 0, 'A missing xt/ fails';

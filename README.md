@@ -167,6 +167,10 @@ You would be welcome to contribute to `_`'s development; you can help in any of 
   a requirement, but it might prevent you from spending time on a feature that isn't a great fit for
   `_`).
 
+  To run the tests, type `raku t/run-all.raku`; it needs nothing but Raku itself.  You can also name the
+  files or directories that you care about (`raku t/run-all.raku t/TextWrap`), which is much faster.
+  When something fails, the last line is the command that runs just the failed files again.
+
   All `_` contributors agree to abide by the [Raku Code of
   Conduct](https://github.com/Raku-Steering-Council/Papers/blob/main/papers/Raku_Code_of_Conduct.md).
 
