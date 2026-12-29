@@ -30,7 +30,7 @@ multi doctest(Str $markdown, :$file-name = ‘<anon>’) is test-assertion {
         my $dedented = $code.subst(/^^ <[\h>]> ** {0..$open<margin>.chars}/, ‘’, :g);
         my @expected = $code.comb(/‘# OUTPUT: «’ <( <-[»]>* )> ‘»’/)».trans(‘␤’ => “\n”);
         my $readable = @expected == $code.comb(/:i ‘#’ <[|=]>? \h* ‘output’ s? \h* <[:«]>/);   # also if not quite right
-        my (:$status, :$printed, :$finished) := ran($dedented, |“%({$comment<config> // ‘’})”.EVAL);
+        my (:$status, :$printed, :$finished) := ran($dedented, |Map.new(($comment<config> // ‘’).Str.EVAL // ()));
 
         ok $status == 0 && $finished && $readable && in-order($printed.lines, @expected),
            “{@expected ?? ‘Output matches’ !! ‘No exceptions thrown in’} $block”
