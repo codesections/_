@@ -1,0 +1,69 @@
+use _ <&with-tempdir>;
+use _ :Test;
+plan 4;
+
+# What depends on timing, and what t/FileTemporary relies on in Rakudo's random numbers.  That directory has the
+# tests that every installation runs
+
+my $root = $?FILE.IO.parent(3);
+
+# What the tests make outside the temporary directories is in $world, which goes at the end
+my $world = $*TMPDIR.add(“lowbar-tempdir-xtest-$*PID-{(^10⁹).pick}”);
+sub delete-tree(IO::Path $_) {
+    if .l or !.d { .unlink or .rmdir } else { .chmod(0o700); delete-tree($_) for .dir.eager; .rmdir } }
+END delete-tree($_) with $world;
+$world.mkdir;
+
+subtest “The same seed gives the directory the same name”, {
+    # t/FileTemporary needs this for its test of a name that is taken, which it skips otherwise
+    sub next-name { srand 20261228; with-tempdir *.basename, :in($world) }
+    next-name;
+    #| From the second call of a program on, every call chooses that name
+    { (next-name() xx 5).unique.elems }.is(1) }
+
+subtest “Several at once”, {
+    my @dirs = await (^8).map: { start with-tempdir { .add(‘file’).spurt(‘x’); sleep .05; $_ }, :in($world) };
+    #| Each thread has a directory of its own
+    { @dirs».Str.unique.elems }.is(8);
+    #| … and each one is removed
+    { @dirs.grep(*.e).elems }.is(0) }
+
+subtest “`exit` in another thread”, {
+    my $program = ‘use _; await start { with-tempdir { .put; exit 0 }, :in(@*ARGS[0]) }’;
+    my $proc    = run $*EXECUTABLE, “-I$root”, ‘-e’, $program, ~$world, :out;
+    my @dirs = $proc.out.slurp(:close).lines;
+    #| It removes the directory too
+    { (+@dirs, |@dirs.grep(*.IO.e)) }.is.eqv((1,)) }
+
+subtest “A signal”, {
+    #| What becomes of a program that is sent SIGINT once it has printed the path of its temporary directory
+    sub interrupted(Str $code) {
+        my $program = Proc::Async.new: $*EXECUTABLE, “-I$root”, ‘-e’, ‘use _; my $in = @*ARGS[0]; ’ ~ $code, ~$world;
+        my ($dir, $exitcode, @noted);
+        react { whenever $program.stdout.lines { $dir //= .IO; $program.kill(SIGINT) }
+                whenever $program.stderr.lines { @noted.push($_) }
+                whenever $program.start        { $exitcode = .exitcode; done }
+                whenever Promise.in(120)       { $program.kill(SIGKILL) }}
+        %(:$dir, :$exitcode, :@noted) }
+    my $exits  = ‘signal(SIGINT).tap({ exit 130 }); ’;
+    my $sleeps = ‘with-tempdir { .put; $*OUT.flush; sleep 60 }, :$in’;
+    my $writes = ‘with-tempdir -> $dir { $dir.add("a$_").spurt("x") for ^200; put $dir; $*OUT.flush;
+                                         for 0..* { last if $stop; $dir.add("b$_").spurt("x") } }, :$in; ’;
+
+    if $*DISTRO.is-win { skip ‘Windows ends the program without a signal that it could handle’ }
+    else {
+        #| It ends the program, and the directory stays
+        { interrupted($sleeps)<dir>.d }.is.true;
+
+        my %got = interrupted $exits ~ $sleeps;
+        #| … unless the program makes the signal an `exit`, while the block is idle: then it ends with that exit code
+        { (%got<dir>.e, %got<exitcode>) }.is.eqv((False, 130));
+
+        %got = interrupted $exits ~ ‘my $stop = False; ’ ~ $writes;
+        #| Such an `exit` while the block makes files removes the directory, or leaves it and says so on STDERR
+        { %got<noted>.grep(*.contains(“with-tempdir left %got<dir> behind”)).elems }.is(%got<dir>.e ?? 1 !! 0);
+
+        %got = interrupted ‘my $stop = False; signal(SIGINT).tap({ $stop = True }); ’ ~ $writes ~ ‘exit 130 if $stop’;
+        #| A signal that only makes the block stop: the directory is removed, and the program ends with its own
+        #| exit code, having printed nothing to STDERR
+        { (%got<dir>.e, %got<exitcode>, %got<noted>) }.is.eqv((False, 130, [])) }}

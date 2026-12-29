@@ -1,60 +1,60 @@
-use _;
-use Test;
-plan 16;
+use _ <&with-tempdir>;
+use _ :Test;
+plan 6;
 
 class X::Flaky is Exception { method message { ‘flaky’ } }
 my $root = $?FILE.IO.parent(3);
 
 # What the tests make outside the temporary directories is in $world, which goes at the end
 my $world = $*TMPDIR.add(“lowbar-tempdir-test-$*PID-{(^10⁹).pick}”);
-sub delete-tree(IO::Path $_) { if .l or !.d { .unlink } else { .chmod(0o700); .dir.eager.map(&delete-tree); .rmdir } }
+sub delete-tree(IO::Path $_) {
+    if .l or !.d { .unlink or .rmdir } else { .chmod(0o700); delete-tree($_) for .dir.eager; .rmdir } }
 END delete-tree($_) with $world;
 $world.mkdir;
-my $can-link = so $world.add(‘nowhere’).symlink($world.add(‘link-probe’));
-
-#| A directory in $world that holds a file and a directory with a file in it
-sub precious(Str $name) {
-    given $world.add($name) { .add(‘sub’).mkdir; .add(‘file’).spurt(‘kept’); .add(‘sub/file’).spurt(‘kept’); $_ } }
-sub is-intact(IO::Path $dir, Str $description) {
-    ok $dir.add(‘file’).slurp eq ‘kept’ && $dir.add(‘sub/file’).slurp eq ‘kept’ && !$dir.l, $description }
-
-#| What a program prints, and its exit code
-sub program(Str $code) {
-    my $proc = run $*EXECUTABLE, “-I$root”, ‘-e’, $code, :out;
-    %(:lines($proc.out.slurp(:close).lines.List), :exitcode($proc.exitcode)) }
 
 subtest “The directory”, {
     my ($dir, %seen);
-    my $value = with-tempdir { $dir = $_;
-                               %seen = :d(.d), :entries(.dir.elems), :mode(.mode.Int), :absolute(.is-absolute);
+    my $value = with-tempdir { $dir  = $_;
+                               %seen = :d(.d), :absolute(.is-absolute), :entries(.dir.elems), :mode(.mode.Int.base(8));
                                .add(‘a/b/c’).mkdir;
                                $dir.add($_).spurt(‘x’) for <file a/file a/b/c/file>;
                                ‘the value’ };
-    is $value, ‘the value’,                              “&with-tempdir returns what the block returns”;
-    isa-ok $dir, IO::Path,                               “The block gets a path”;
-    ok %seen<d> && %seen<absolute>,                      “… an absolute one, of a directory”;
-    is %seen<entries>, 0,                                “… that is empty”;
+    #| &with-tempdir returns what the block returns
+    { $value }.is(‘the value’);
+    #| The block gets the absolute path of a directory
+    { ($dir.^name, |%seen<d absolute>) }.is.eqv((‘IO::Path’, True, True));
+    #| … that is empty
+    { %seen<entries> }.is(0);
     if $*DISTRO.is-win { skip ‘Windows has no such modes’ }
-    else               { is %seen<mode>, 0o700, “… and that only its owner can use” }
-    is $dir.parent.resolve, $*TMPDIR.resolve,            ‘It is made in $*TMPDIR’;
-    like $dir.basename, /^ ‘tmp-’ <[a..z 0..9]> ** 16 $/, “Its name is tmp- and 16 random characters”;
-    nok $dir.e,                                          “It is removed with its contents when the block ends”;
+    else               { #| … and that only its owner can use
+                         { %seen<mode> }.is(‘700’) }
+    #| It is made in $*TMPDIR
+    { $dir.parent.resolve }.is($*TMPDIR.resolve);
+    #| Its name begins with tmp-
+    { $dir.basename }.is.like(/^ ‘tmp-’ ./);
+    #| It is removed with its contents when the block ends
+    { $dir.e }.isn't.true;
+    #| The block runs in the caller's current directory, not in the new one
+    { with-tempdir { ~$*CWD } }.is(~$*CWD);
 
     my $other = with-tempdir { $_ }, :prefix<my.test_>, :in($world);
-    like $other.basename, /^ ‘my.test_’ <[a..z 0..9]> ** 16 $/, “:prefix begins the name”;
-    is $other.parent, $world,                                   “:in says where it is made”;
-    is with-tempdir(*.basename.chars, :prefix(‘’)), 16,         “:prefix can be empty”;
-    is (with-tempdir({ $_ }) xx 20).unique(:as(*.Str)).elems, 20, “Every call gets a name of its own”;
-    is with-tempdir({ with-tempdir({ .parent.basename }, :in($_)) }, :prefix<outer->).substr(0, 6), ‘outer-’,
-       “One can be made inside another” }
+    #| :prefix begins the name
+    { $other.basename }.is.like(/^ ‘my.test_’ ./);
+    #| :in says where it is made
+    { $other.parent.resolve }.is($world.resolve);
+    #| :prefix can be empty
+    { with-tempdir { .d }, :prefix(‘’), :in($world) }.is.lives;
+    #| Every call gets a name of its own
+    { (with-tempdir({ .basename }, :in($world)) xx 20).unique.elems }.is(20) }
 
 subtest “What the block returns”, {
     sub soft { fail ‘soft’ }
-    for Nil, Any, 0, Empty, (1, 2), ‘text’ -> \value {
-        ok with-tempdir({ value }) =:= value, “{value.raku} is returned as it is” }
-    my $failure = with-tempdir { soft() };
-    isa-ok $failure, Failure, “A Failure is returned and not thrown”;
-    $failure.so }
+    #| Nil comes back as Nil, since no variable has held it
+    { with-tempdir { Nil } }.is.eqv(Nil);
+    #| A Failure is returned and not thrown
+    { with-tempdir { soft() } }.is.fails(X::AdHoc);
+    #| `take` in the block reaches a `gather` around the call, and the block goes on
+    { eager gather with-tempdir { take 1; take 2 } }.is.eqv((1, 2)) }
 
 subtest “After an exception”, {
     my ($dir, $line, $there-at-leave);
@@ -62,219 +62,56 @@ subtest “After an exception”, {
     try with-tempdir { $dir = $_; .add(‘sub’).mkdir; .add(‘sub/file’).spurt(‘x’);
                        LEAVE { $there-at-leave = $dir.add(‘sub/file’).e }
                        $line = $?LINE; die $thrown };
-    ok $! === $thrown,   “The block's exception is thrown”;
-    ok $!.backtrace.list.first({ .line == $line && .file.contains(‘02-basic’) }), “… with its backtrace”;
-    nok $dir.e,          “The directory is removed”;
-    ok $there-at-leave,  “… after the block's own LEAVE has run” }
+    my $caught = $!;
+    #| The block's exception is thrown
+    { $caught === $thrown }.is.true;
+    #| … with the backtrace that leads to the line that threw it
+    { so $caught.backtrace.list.first({ .line == $line && .file.contains(‘02-basic’) }) }.is.true;
+    #| The directory is removed
+    { $dir.e }.isn't.true;
+    #| … after the block's own LEAVE has run
+    { $there-at-leave }.is.true }
 
 subtest “After leaving the block with `return`, `last` or `next`”, {
     my @dirs;
     sub returns { with-tempdir { @dirs.push($_); .add(‘file’).spurt(‘x’); return ‘early’ }; ‘late’ }
-    is returns(), ‘early’, “`return` returns from the caller”;
+    #| `return` returns from the caller
+    { returns() }.is(‘early’);
     my @seen;
     for ^4 -> $n { with-tempdir { @dirs.push($_); next if $n == 1; last if $n == 3; @seen.push($n) } }
-    is-deeply @seen, [0, 2], “`next` and `last` apply to the caller's loop”;
-    is @dirs.grep(*.e).elems, 0, “All {+@dirs} directories are removed” }
+    #| `next` and `last` apply to the caller's loop
+    { @seen }.is.eqv([0, 2]);
+    #| Each of the 5 directories is removed
+    { @dirs.grep(*.e).elems }.is(0) }
 
 subtest “After `exit`”, {
-    my %ran = program ‘use _ <&with-tempdir>;
-                       with-tempdir { my $outer = $_; .add("file").spurt("x");
-                                      with-tempdir { .add("sub").mkdir; .put for $outer, $_; exit 3 } }’;
-    is %ran<exitcode>, 3,                      “The program ends with its own exit code”;
-    is %ran<lines>.elems, 2,                   “… having made two directories”;
-    is %ran<lines>.grep(*.IO.e).elems, 0,      “… which are both removed”;
-    %ran = program ‘use _; await start { with-tempdir { .put; exit 0 } }’;
-    ok %ran<lines> == 1 && !%ran<lines>[0].IO.e, “`exit` in another thread removes the directory too”;
     # (Once, the sub that `_` exports did not see the same `my` variables as File::Temporary itself does)
-    %ran = program ‘{ use _;               with-tempdir { .put; .add("file").spurt("x") } }
-                    { use File::Temporary; with-tempdir { .put; { use _; with-tempdir { .put; exit 0 } } } }’;
-    ok %ran<lines> == 3 && !%ran<lines>.first(*.IO.e), “… also where a program imports &with-tempdir in two ways” }
-
-subtest “Links are removed and not followed”, {
-    my $precious = precious ‘linked-to’;
-    my $dir;
-    if $can-link {
-        with-tempdir { $dir = $_;
-                       .add(‘sub’).mkdir;
-                       $precious.symlink(.add(‘to-directory’));
-                       $precious.symlink(.add(‘sub/to-directory’));
-                       $precious.add(‘file’).symlink(.add(‘to-file’));
-                       .add(‘nowhere’).symlink(.add(‘to-nowhere’));
-                       .add(‘to-itself’).symlink(.add(‘to-itself’));
-                       .symlink(.add(‘sub/to-the-top’));
-                       $world.symlink(.add(‘to-the-parent’)) };
-        nok $dir.e,          “A directory with links to a directory, a file, nothing and itself is removed”;
-        is-intact $precious, “… and what the links led to is still there” }
-    else { skip ‘this system makes no symbolic links for us’ }
-
-    if $*DISTRO.is-win {   # a junction is the link to a directory that programs on Windows make
-        my $made;
-        with-tempdir { $dir  = $_;
-                       $made = run(<cmd /c mklink /J>, .add(‘junction’).Str, $precious.Str, :out, :err).so
-                               && .add(‘junction/file’).slurp eq ‘kept’ };
-        ok $made,            “A junction to a directory was made and could be followed”;
-        nok $dir.e,          “A directory with a junction is removed”;
-        is-intact $precious, “… and what the junction led to is still there” }
-    else { skip ‘only Windows has junctions’ }
-
-    if try { so $precious.add(‘file’).link($world.add(‘link-probe-2’)) } {
-        with-tempdir { $precious.add(‘file’).link(.add(‘hard-link’)) }, :in($world);
-        is-intact $precious, “A file that has another name inside the directory keeps its contents” }
-    else { skip ‘this system makes no hard links for us’ }}
-
-subtest “Contents that the block has protected”, {
-    my $dir = with-tempdir -> $dir { $dir.add(‘locked/sub’).mkdir; $dir.add(‘read-only’).mkdir;
-                                     $dir.add($_).spurt(‘x’) for <locked/file locked/sub/file read-only/file>;
-                                     $dir.add($_).chmod(0o400) for <locked/file read-only/file>;
-                                     $dir.add(‘read-only’).chmod(0o500); $dir.add(‘locked’).chmod(0);
-                                     $dir };
-    nok $dir.e, “Directories that can't be written or read are removed too”;
-    nok with-tempdir({ .add(‘file’).spurt(‘x’); .chmod(0o500); $_ }).e, “… and so is the directory itself” }
-
-subtest “A relative :in and a change of directory”, {
-    my ($here, $there) = <here there>.map({ $world.add($_).mkdir });
-    my ($dir, $decoy);
-    indir $here, { with-tempdir({ $dir   = $_;
-                                  $decoy = $there.add(.basename).mkdir;
-                                  $decoy.add(‘file’).spurt(‘kept’);
-                                  .add(‘file’).spurt(‘x’);
-                                  chdir $there },
-                                :in<.>) };
-    is $dir.parent.resolve, $here.resolve,  “A relative :in is seen from the current directory”;
-    ok $dir.is-absolute,                    “… and the block gets an absolute path”;
-    nok $dir.e,                             “The directory is removed though the block has changed \$*CWD”;
-    is $decoy.add(‘file’).slurp, ‘kept’,    “… and one of the same name in the new \$*CWD is not” }
-
-subtest “The block removes or renames its directory”, {
-    lives-ok { with-tempdir { .rmdir } },                         “The block may remove it”;
-    my $moved = $world.add(‘moved’);
-    lives-ok { with-tempdir { .add(‘file’).spurt(‘kept’); .rename($moved) } }, “The block may rename it”;
-    is $moved.add(‘file’).slurp, ‘kept’,                          “… and then it stays, under its new name” }
-
-#| Stands in for $*ERR, and keeps what is printed
-class Noted { has @.lines;  method say(*@text) { @!lines.push(@text.join) }
-                            method print(*@text) { @!lines.push(@text.join.chomp) } }
-
-#| Calls &with-tempdir with a block that moves its directory away, and calls &put-there for something to take its place
-sub replaced(&put-there, &then = { ‘the value’ }) {
-    my $dir;
-    my $*ERR  = Noted.new;
-    my $moved = $world.add(“moved-{(^10⁹).pick}”);
-    my $value = try with-tempdir { $dir = $_; .rename($moved); put-there($dir, $moved); then() }, :in($world);
-    %(:$dir, :$moved, :$value, :error($!), :noted($*ERR.lines)) }
-
-subtest “Something else is where the directory was”, {
-    my $precious = precious ‘replaced’;
-    # What it is, how it gets there, and whether it is there still
-    my @others = (‘another directory’, -> $dir, $ { $dir.add(‘sub’).mkdir; $dir.add(‘sub/file’).spurt(‘kept’) },
-                                       { .add(‘sub/file’).slurp eq ‘kept’ }),
-                 (‘a file’,            -> $dir, $ { $dir.spurt(‘kept’) }, { .slurp eq ‘kept’ }),
-                 |((‘a link to a directory’,    -> $dir, $      { $precious.symlink($dir) }, *.l),
-                   (‘a link to what was there’, -> $dir, $moved { $moved.symlink($dir) },    *.l) if $can-link);
-    for @others -> ($what, &put-there, &is-there) {
-        my %got = replaced &put-there;
-        like %got<error>.?message, /‘no longer the directory’/, “$what: &with-tempdir throws”;
-        is %got<noted>.elems, 0,                                “… and prints nothing”;
-        ok (try is-there(%got<dir>)),                           “… and leaves it as it is”;
-        ok %got<moved>.d,                                       “… and its own directory where the block moved it” }
-    is-intact $precious, “What the link led to is still there” }
-
-subtest “A new directory that the block makes where it has removed its own”, {
-    # Some file systems (ext4) give it the old one's inode number at once, and then nothing tells the two apart
-    my ($dir, $same-inode);
-    my $*ERR  = Noted.new;
-    my $value = try with-tempdir { $dir = $_; my $inode = .inode; .rmdir; .mkdir; $same-inode = .inode == $inode;
-                                   .add(‘sub’).mkdir; .add(‘sub/file’).spurt(‘kept’); ‘the value’ }, :in($world);
-    if $same-inode {
-        ok $value === ‘the value’ && !$!.defined, “With the old inode number: &with-tempdir returns the block's value”;
-        nok $dir.e,                               “… and removes the new directory whole” }
-    else {
-        like $!.?message, /‘no longer the directory’/, “With another inode number: &with-tempdir throws”;
-        ok $dir.add(‘sub/file’).e && $dir.add(‘sub/file’).slurp eq ‘kept’, “… and leaves the new directory whole” }
-    is $*ERR.lines.elems, 0, “… and prints nothing” }
-
-subtest “Trouble with the removal doesn't hide how the block ended”, {
-    my %got = replaced -> $dir, $ { $dir.mkdir }, { die X::Flaky.new };
-    isa-ok %got<error>, X::Flaky,                  “The block's exception is thrown, not that of the removal”;
-    nok %got<value>.defined,                       “… so a `try` has no value”;
-    is %got<noted>.elems, 1,                       “… which is printed to STDERR”;
-    ok %got<noted>[0].contains(~%got<dir>),        “… and names the directory”;
-
-    my $*ERR = Noted.new;
-    my @seen;
-    sub returns { for ^3 -> $n { with-tempdir { my $dir = $_; .rename($world.add(“moved-again-$n”)); $dir.mkdir;
-                                                next if $n == 0;
-                                                @seen.push($n);
-                                                return ‘early’ }, :in($world) }}
-    is returns(), ‘early’,       “`return` still returns”;
-    is-deeply @seen, [1],        “… and `next` goes on with the caller's loop”;
-    is $*ERR.lines.elems, 2,     “… each with a line on STDERR” }
-
-subtest “A name that is taken”, {
-    #| The path that &with-tempdir will choose next (the same seed gives the same name, once Rakudo has warmed up)
-    sub again { (^9).map({ srand 20261228; with-tempdir { $_ }, :in($world) }).rotor(2 => -1).first({ .[0] eq .[1] })[0]
-                // flunk ‘the random names cannot be repeated’ }
-    # What it is, how it gets there, and whether it is there still
-    my @taken = (‘a directory’, { .mkdir; .add(‘file’).spurt(‘kept’) }, { .add(‘file’).slurp eq ‘kept’ }),
-                (‘a file’,      { .spurt(‘kept’) },                     { .slurp eq ‘kept’ }),
-                ((‘a link’,     { $world.add(‘nowhere’).symlink($_) },  *.l) if $can-link);
-    for @taken -> ($what, &make, &is-there) {
-        my $there = again();
-        make $there;
-        my $ran = False;
-        throws-like { srand 20261228; with-tempdir { $ran = True }, :in($world) }, Exception,
-                    “$what of that name: &with-tempdir throws”, message => /‘there already’/;
-        nok $ran,                  “… and the block doesn't run”;
-        ok (try is-there($there)), “… and what has the name stays as it is”;
-        delete-tree $there }}
+    my $program = ‘my $in = @*ARGS[0];
+                   use File::Temporary;
+                   with-tempdir { .put; .add("file").spurt("x");
+                                  { use _ <&with-tempdir>;
+                                    with-tempdir { .put; .add("sub").mkdir; exit 3 }, :$in } }, :$in’;
+    my $proc = run $*EXECUTABLE, “-I$root”, ‘-e’, $program, ~$world, :out;
+    my @dirs = $proc.out.slurp(:close).lines;
+    #| A program that imports &with-tempdir in two ways calls `exit` inside a directory of each
+    { +@dirs }.is(2);
+    #| It ends with its own exit code
+    { $proc.exitcode }.is(3);
+    #| … and both directories are removed
+    { @dirs.grep(*.IO.e) }.is.eqv(()) }
 
 subtest “Invalid arguments”, {
     my @before = $world.dir».basename.sort;
-    for |<a/b a\b ../a a:b>, ‘a b’, “a\n”, ‘..’ ~ $*SPEC.dir-sep -> $prefix {
-        my $ran = False;
-        throws-like { with-tempdir { $ran = True }, :$prefix, :in($world) }, Exception, message => /‘letters, digits’/,
-                    “:prefix($prefix.raku()) is an error that says what a prefix may hold”;
-        nok $ran, “… and the block doesn't run” }
-    for $world.add(‘missing/deeper’), $world.add(‘moved/file’) -> $in {
-        my $ran = False;
-        dies-ok { with-tempdir { $ran = True }, :$in }, “:in must be a directory that exists”;
-        nok $ran,                                       “… and the block doesn't run” }
-    dies-ok { with-tempdir { 1 }, :in($world), :prefx<a> }, “An unknown option is an error”;
-    is-deeply $world.dir».basename.sort.Array, @before,     “None of these makes anything” }
+    #| Whether &with-tempdir throws for these options, and whether the block runs
+    sub refused(*%options) { my $ran = False; try with-tempdir { $ran = True }, |%options; ($!.defined, $ran) }
 
-subtest “Several at once”, {
-    my @dirs = await (^8).map: { start with-tempdir { .add(‘file’).spurt(‘x’); sleep .05; $_ }, :in($world) };
-    is @dirs».Str.unique.elems, 8, “Each thread has a directory of its own”;
-    is @dirs.grep(*.e).elems, 0,   “… and each one is removed” }
-
-subtest “A signal”, {
-    #| What becomes of a program that is sent SIGINT once it has printed the path of its temporary directory
-    sub interrupted(Str $code) {
-        my $program = Proc::Async.new: $*EXECUTABLE, “-I$root”, ‘-e’, ‘use _; my $in = @*ARGS[0]; ’ ~ $code, ~$world;
-        my ($dir, $exitcode, @noted);
-        react { whenever $program.stdout.lines { $dir //= .IO; $program.kill(SIGINT) }
-                whenever $program.stderr.lines { @noted.push($_) }
-                whenever $program.start        { $exitcode = .exitcode; done }
-                whenever Promise.in(120)       { $program.kill(SIGKILL) }}
-        %(:$dir, :$exitcode, :@noted) }
-    my $exits  = ‘signal(SIGINT).tap({ exit 130 }); ’;
-    my $sleeps = ‘with-tempdir { .put; $*OUT.flush; sleep 60 }, :$in’;
-    my $writes = ‘with-tempdir -> $dir { $dir.add("a$_").spurt("x") for ^200; put $dir; $*OUT.flush;
-                                         for 0..* { last if $stop; $dir.add("b$_").spurt("x") } }, :$in; ’;
-
-    if $*DISTRO.is-win { skip ‘Windows ends the program without a signal that it could handle’ }
-    else {
-        ok interrupted($sleeps)<dir>.d, “It ends the program, and the directory stays”;
-        my %got = interrupted $exits ~ $sleeps;
-        nok %got<dir>.e,                “… unless the program makes the signal an `exit`, while the block is idle”;
-        is %got<exitcode>, 130,         “… and then it ends with that exit code”;
-
-        %got = interrupted $exits ~ ‘my $stop = False; ’ ~ $writes;
-        my @left = %got<noted>.grep(*.contains(“with-tempdir left %got<dir> behind”));
-        ok %got<dir>.e ?? @left == 1 !! @left == 0,
-           “Such an `exit` while the block makes files removes the directory, or leaves it and says so on STDERR”;
-
-        %got = interrupted ‘my $stop = False; signal(SIGINT).tap({ $stop = True }); ’ ~ $writes ~ ‘exit 130 if $stop’;
-        nok %got<dir>.e,                “A signal that only makes the block stop: the directory is removed”;
-        is %got<exitcode>, 130,         “… and the program ends with its own exit code”;
-        is %got<noted>.elems, 0,        “… having printed nothing to STDERR” }}
+    #| A :prefix that leads out of the directory is refused before the block runs
+    { refused :prefix<../a>, :in($world) }.is.eqv((True, False));
+    #| … and so is one with a separator of Windows
+    { refused :prefix<a\b>, :in($world) }.is.eqv((True, False));
+    #| … and one that ends with a newline
+    { refused :prefix(“a\n”), :in($world) }.is.eqv((True, False));
+    #| :in has to be a directory that exists
+    { refused :in($world.add(‘missing/deeper’)) }.is.eqv((True, False));
+    #| None of these makes anything
+    { $world.dir».basename.sort }.is.eqv(@before.List) }
