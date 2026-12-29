@@ -1,0 +1,196 @@
+use _ <&with-tempdir>;
+use _ :Test;
+plan 8;
+
+# What is removed and what is not: t/FileTemporary/02-basic has when a directory is made and removed
+
+class X::Flaky is Exception { method message { ‘flaky’ } }
+
+# What the tests make outside the temporary directories is in $world, which goes at the end
+my $world = $*TMPDIR.add(“lowbar-tempdir-test3-$*PID-{(^10⁹).pick}”);
+sub delete-tree(IO::Path $_) {
+    if .l or !.d { .unlink or .rmdir } else { .chmod(0o700); delete-tree($_) for .dir.eager; .rmdir } }
+END delete-tree($_) with $world;
+$world.mkdir;
+my $can-link = so $world.add(‘nowhere’).symlink($world.add(‘link-probe’));
+
+#| A directory in $world that holds a file and a directory with a file in it
+sub precious(Str $name) {
+    given $world.add($name) { .add(‘sub’).mkdir; .add(‘file’).spurt(‘kept’); .add(‘sub/file’).spurt(‘kept’); $_ } }
+#| What tells whether such a directory is as it was made: what its files hold, its mode and that of a file, and
+#| whether it is a link.  (Without a `map`, which would look only when the result is compared)
+sub state-of(IO::Path $dir) {
+    my ($file, $inner) = <file sub/file>.map({ $dir.add($_) });
+    (try $file.slurp), (try $inner.slurp), (try ~$dir.mode), (try ~$file.mode), $dir.l }
+
+subtest “Links are removed and not followed”, {
+    my $precious = precious ‘linked-to’;
+    my $kept     = state-of $precious;
+    my $dir;
+    if $can-link {
+        #| A directory with links to a directory, a file, nothing, itself and what is above it can be removed
+        { with-tempdir { $dir = $_;
+                         .add(‘sub’).mkdir;
+                         $precious.symlink(.add(‘to-directory’));
+                         $precious.symlink(.add(‘sub/to-directory’));
+                         $precious.add(‘file’).symlink(.add(‘to-file’));
+                         .add(‘nowhere’).symlink(.add(‘to-nowhere’));
+                         .add(‘to-itself’).symlink(.add(‘to-itself’));
+                         .symlink(.add(‘sub/to-the-top’));
+                         $world.symlink(.add(‘to-the-parent’)) } }.is.lives;
+        #| … and is removed
+        { $dir.e }.isn't.true;
+        #| What the links led to is as it was
+        { state-of $precious }.is.eqv($kept) }
+    else { skip ‘this system makes no symbolic links for us’ }
+
+    if $*DISTRO.is-win {   # a junction is the link to a directory that programs on Windows make
+        my $followed;
+        #| A directory with a junction can be removed
+        { with-tempdir { $dir      = $_;
+                         $followed = run(<cmd /c mklink /J>, .add(‘junction’).Str, $precious.Str, :out, :err).so
+                                     && .add(‘junction/file’).slurp eq ‘kept’ } }.is.lives;
+        #| … which was made, and led to a directory
+        { $followed }.is.true;
+        #| … and is removed
+        { $dir.e }.isn't.true;
+        #| What the junction led to is as it was
+        { state-of $precious }.is.eqv($kept) }
+    else { skip ‘only Windows has junctions’ }
+
+    if try { so $precious.add(‘file’).link($world.add(‘link-probe-2’)) } {
+        with-tempdir { $precious.add(‘file’).link(.add(‘hard-link’)) }, :in($world);
+        #| A file that has another name inside the directory (a hard link) is as it was
+        { state-of $precious }.is.eqv($kept) }
+    else { skip ‘this system makes no hard links for us’ }}
+
+subtest “Contents that the block has protected”, {
+    my @dirs;
+    #| Directories that can't be written or read can be removed
+    { with-tempdir -> $dir { @dirs.push($dir);
+                             $dir.add(‘locked/sub’).mkdir; $dir.add(‘read-only’).mkdir;
+                             $dir.add($_).spurt(‘x’) for <locked/file locked/sub/file read-only/file>;
+                             $dir.add($_).chmod(0o400) for <locked/file read-only/file>;
+                             $dir.add(‘read-only’).chmod(0o500); $dir.add(‘locked’).chmod(0) },
+                   :in($world) }.is.lives;
+    #| … and so can a directory that is itself write-protected
+    { with-tempdir { @dirs.push($_); .add(‘file’).spurt(‘x’); .chmod(0o500) }, :in($world) }.is.lives;
+    #| Both are removed
+    { @dirs.grep(*.e).elems }.is(0) }
+
+subtest “A relative :in and a change of directory”, {
+    my ($here, $there) = <here there>.map({ $world.add($_).mkdir });
+    my ($dir, $decoy);
+    indir $here, { with-tempdir({ $dir   = $_;
+                                  $decoy = $there.add(.basename).mkdir;
+                                  $decoy.add(‘file’).spurt(‘kept’);
+                                  .add(‘file’).spurt(‘x’);
+                                  chdir $there },
+                                :in<.>) };
+    #| A relative :in is seen from the current directory
+    { $dir.parent.resolve }.is($here.resolve);
+    #| … and the block gets an absolute path
+    { $dir.is-absolute }.is.true;
+    #| The directory is removed though the block has changed $*CWD
+    { $dir.e }.isn't.true;
+    #| … and one of the same name in the new $*CWD is not
+    { try $decoy.add(‘file’).slurp }.is(‘kept’) }
+
+subtest “The block removes or renames its directory”, {
+    #| The block may remove it
+    { with-tempdir { .rmdir } }.is.lives;
+    my $moved = $world.add(‘moved’);
+    #| The block may rename it
+    { with-tempdir { .add(‘file’).spurt(‘kept’); .rename($moved) }, :in($world) }.is.lives;
+    #| … and then it stays, under its new name
+    { try $moved.add(‘file’).slurp }.is(‘kept’) }
+
+#| Stands in for $*ERR, and keeps what is printed
+class Noted { has @.lines;  method say(*@text) { @!lines.push(@text.join) }
+                            method print(*@text) { @!lines.push(@text.join.chomp) } }
+
+#| Calls &with-tempdir with a block that moves its directory away, and calls &put-there for something to take its place
+sub replaced(&put-there, &then = { ‘the value’ }) {
+    my $dir;
+    my $*ERR  = Noted.new;
+    my $moved = $world.add(“moved-{(^10⁹).pick}”);
+    try with-tempdir { $dir = $_; .rename($moved); put-there($dir, $moved); then() }, :in($world);
+    %(:$dir, :$moved, :error($!), :noted($*ERR.lines)) }
+
+subtest “Something else is where the directory was”, {
+    # What it is, how it gets there, and whether it is there still
+    my @others = (‘Another directory’, -> $dir, $ { $dir.add(‘sub’).mkdir; $dir.add(‘sub/file’).spurt(‘kept’) },
+                                       { .add(‘sub/file’).slurp eq ‘kept’ }),
+                 (‘A file’,            -> $dir, $ { $dir.spurt(‘kept’) }, { .slurp eq ‘kept’ }),
+                 ((‘A link to what was there’, -> $dir, $moved { $moved.symlink($dir) }, *.l) if $can-link);
+    for @others -> ($what, &put-there, &is-there) {
+        subtest $what, {
+            my %got = replaced &put-there;
+            #| &with-tempdir throws, and names the path
+            { %got<error>.?message // ‘no exception’ }.is.like(/ “%got<dir>” /);
+            #| … and prints nothing
+            { %got<noted> }.is.eqv([]);
+            #| What is there now stays as it is
+            { so try is-there(%got<dir>) }.is.true;
+            #| … and so does the block's directory, where the block moved it
+            { %got<moved>.d }.is.true }}}
+
+subtest “A directory that can't be removed”, {
+    my $in = $world.add(‘write-protected’).mkdir;
+    my ($dir, $error, @noted);
+    { my $*ERR = Noted.new;
+      try with-tempdir { $dir = $_; .add(‘file’).spurt(‘x’); $in.chmod(0o500) }, :$in;
+      ($error, @noted) = $!, |$*ERR.lines }
+    $in.chmod(0o700);
+    # (root can do what a mode forbids, and so can anyone on some systems)
+    if $*DISTRO.is-win || !$dir.e { skip ‘this user can remove a directory from one that is write-protected’ }
+    else { #| &with-tempdir throws, and names the path
+           { $error.?message // ‘no exception’ }.is.like(/ “$dir” /);
+           #| … and prints nothing
+           { @noted }.is.eqv([]) }}
+
+subtest “Trouble with the removal doesn't hide how the block ended”, {
+    my %got = replaced -> $dir, $ { $dir.mkdir }, { die X::Flaky.new };
+    #| The block's exception is thrown, not that of the removal
+    { %got<error> }.is.isa(X::Flaky);
+    #| … which is one line on STDERR, with the path
+    { %got<noted>.map(*.contains(~%got<dir>)) }.is.eqv((True,));
+
+    my (@seen, @noted);
+    sub returns { my $*ERR = Noted.new;
+                  LEAVE @noted = $*ERR.lines;
+                  for ^3 -> $n { with-tempdir { my $dir = $_; .rename($world.add(“moved-again-$n”)); $dir.mkdir;
+                                                next if $n == 0;
+                                                @seen.push($n);
+                                                return ‘early’ }, :in($world) }}
+    #| `return` still returns
+    { try returns() }.is(‘early’);
+    #| … and `next` goes on with the caller's loop
+    { @seen }.is.eqv([1]);
+    #| … each with a line on STDERR
+    { +@noted }.is(2) }
+
+# (Last, since it leaves Raku's random numbers predictable)
+subtest “A name that is taken”, {
+    #| Calls &with-tempdir so that it chooses the same path each time (but for the first time in a program)
+    sub with-seed(&block) { srand 20261228; with-tempdir &block, :in($world) }
+    sub next-path { my @paths = (^9).map({ with-seed { $_ } }); @paths.rotor(2 => -1).first({ .[0] eq .[1] }).head }
+    # What it is, how it gets there, and whether it is there still
+    my @taken = (‘A directory’, { .mkdir; .add(‘file’).spurt(‘kept’) }, { .add(‘file’).slurp eq ‘kept’ }),
+                (‘A file’,      { .spurt(‘kept’) },                     { .slurp eq ‘kept’ }),
+                ((‘A link’,     { $world.add(‘nowhere’).symlink($_) },  *.l) if $can-link);
+    for @taken -> ($what, &make, &is-there) {
+        subtest “$what of that name”, {
+            my $there = next-path;
+            make $_ with $there;
+            my $got;
+            try with-seed { $got = $_ };
+            my $error = $!;
+            if !$there || ($got // $there) ne $there { skip ‘the random names cannot be repeated here’ }
+            else { #| &with-tempdir throws, and names the path
+                   { $error.?message // ‘no exception’ }.is.like(/ “$there” /);
+                   #| … and the block doesn't run
+                   { $got.defined }.isn't.true;
+                   #| What has the name stays as it is
+                   { so try is-there($there) }.is.true }
+            delete-tree $_ with $there }}}
