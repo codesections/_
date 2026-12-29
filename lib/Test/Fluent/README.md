@@ -39,13 +39,20 @@ plan 8;
 { 22 / 7 }.is.approx(π, :abs-tol(.01));
 
 #| Refuses text that is not a number
-{ 'seven'.Int }.is.throws: X::Str::Numeric, :source('seven');
-{ +'seven' }.is.fails(X::Str::Numeric);
+{ 'seven'.Int.sqrt }.is.throws: X::Str::Numeric, :source('seven');
+{ 'seven'.Int }.is.fails(X::Str::Numeric);
 { +'7' }.is.lives;
 ```
 
 A test without a `#|` comment is described by its chain: the third one above prints
-`ok 3 - is.cmp("<", 10)`.
+`ok 3 - is.cmp("<", 10)`.  Since comments are fixed text, a test in a loop can use `.described`
+instead, anywhere in the chain before the test itself:
+
+```raku
+use _ :Test;
+for 2 => 4, 3 => 9 -> (:key($n), :value($square)) {
+    { $n² }.is.described("$n squared").eq($square) }
+```
 
 `Test::Fluent` works by [augmenting](https://docs.raku.org/language/typesystem#Augmenting_a_class)
 `Block`s with two new methods.  (Note: in general, augmenting a built-in class is a very bad idea.
@@ -63,6 +70,7 @@ contraction of `.is.not`.
 `Test::Fluent` provides the following methods for use in a test chain:
 
 * `.not`            - inverts the meaning of the test result
+* `.described($text)` - describes the test, in place of a `#|` comment
 * `.true`           - is the result true?
 * `.ok`             - synonym for `.true`
 * `.eq($expected)`  - is the result `eq` to the argument?  `.is($expected)` is short for
@@ -81,12 +89,27 @@ contraction of `.is.not`.
 * `.lives`          - does the block run without throwing one?  As with `lives-ok`, returning a
   `Failure` counts as throwing
 * `.throws(X::Type, …)` - does the block throw an exception of that type?  Takes the same named
-  matchers as `throws-like`
+  matchers as `throws-like`, but a returned `Failure` doesn't count: test that with `.fails`
 * `.fails(X::Type, …)`  - does the block return a `Failure` with an exception of that type?  Takes the
   same matchers
 
 `.not` doesn't work with `.approx`, `.throws` or `.fails`; the error says what to write instead.  A
 chain without a test at its end, such as `{ 1 }.is;`, is an error too.
 
-One thing to watch out for: Raku reads `{ %hash }` and `{ a => 1 }` as a `Hash`, not as a `Block`.  To
-test one, begin the block with a semicolon: `{; %hash }.is.eqv(%expected)`.
+If the block throws, returns a `Failure` (or a `Junction` with one in it), or is left by a `next` or
+`last`, it has no result.  Every test of the result then fails,
+even after `.not`, and shows the exception; the rest of the file still runs.  So
+`{ 'missing'.IO.d }.isn't.true` fails, because `.d` returns a `Failure` when there is no such path; if
+that is what you expect, use `.fails`, or `{ so 'missing'.IO.d }`.  The one exception is
+`.isa(Failure)`.
+
+What `Test::Fluent` can't see is a `return` in the block: that leaves the routine around it, and the
+test with it, without a word.  So do `next` and `last` in a test of the block itself, such as `.dies`
+or `.throws`.  A `plan` notices the missing test; `done-testing` doesn't.
+
+Two things to watch out for.  Begin the chain on the line of the block's `}`.  Raku ends a statement
+at a `}` that ends a line, so a next line that begins with `.is` is called on `$_`, not on your block,
+and usually dies with "No such method 'is'".
+
+And Raku reads `{ %hash }` and `{ a => 1 }` as a `Hash`, not as a `Block`.  To test one, begin the
+block with a semicolon: `{; %hash }.is.eqv(%expected)`.

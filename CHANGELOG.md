@@ -15,7 +15,7 @@
   * `Text::Align`: `&align-columns` lines text up in columns (#11).
   * `Text::Suggest`: `&did-you-mean` finds the closest matches for a misspelled word.
   * `Test::Fluent`: `.cmp`, `.approx`, `.isa`, `.does`, `.can`, `.dies`, `.lives`, `.throws` and
-    `.fails` (#1).
+    `.fails` (#1), and `.described` for descriptions made at run time.
   * `use _ :Test` also imports `&todo`, `&skip`, `&pass`, `&flunk`, `&use-ok`, `&eval-dies-ok` and
     `&eval-lives-ok` (#1).
   * `use Test::Doctest::Markdown` provides `&doctest`; before, only `_` did.
@@ -33,6 +33,8 @@
   * `Test::Doctest::Markdown`: expected output has to match whole lines: `«4»` no longer matches `42`.
   * `Test::Doctest::Markdown`: a file without any Raku code blocks fails.
   * `Test::Fluent`: a chain without a test at its end, such as `{ 5 }.is;`, dies.
+  * `Test::Fluent`: if the block throws, returns a `Failure` or is left by `next` or `last`, a test of
+    its result fails, also after `.not`, and the file goes on.
   * `Test::Fluent`: a named argument that a method doesn't take is an error.
   * `Text::Paragraphs`: `:!chomp` keeps each paragraph's indentation.
   * `Text::Paragraphs`: `:nl-in`, which did nothing, is now an error.
