@@ -47,9 +47,7 @@ self-imposed, or at most policed by consensus among your buddies.
 ```
 
 `&paragraphs` can distinguish between initial indentation that indicates a paragraph and the
-indentation of a bulleted/numbered list.  Each item of a list is a paragraph of its own (whether or
-not the list is indented), which includes any following lines that are indented no further than the
-item's text.  An item starts with `-`, `+`, `*`, or a number of one or two digits and a `.`
+indentation of a bulleted/numbered list.  Each item of a list is a paragraph of its own:
 
 <!-- doctest hidden => 'use _;' -->
 ```raku
@@ -66,38 +64,33 @@ my $books = q:to/END/;
 # OUTPUT: «"  * Raku Fundamentals, by Moritz Lenz"␤"There are more."»
 ```
 
-## Input
-
-`&paragraphs` accepts a `Str` (or anything else that is `Cool`), an `IO::Path`, or an open
-`IO::Handle`.  With a path you can pass the file's encoding as `:enc` (default: `utf8`); with a handle
-you can pass `:close` to close it afterwards.  Files are read all at once, and (as with `slurp`)
-their `\r\n` line endings become `\n`.
-
-<!-- doctest hidden => 'my $file = $*TMPDIR.add("lowbar-readme-$*PID.txt"); $file.spurt("One\n\nTwo\n"); END $file.unlink; use _;' -->
-```raku
-say paragraphs($file);                     # OUTPUT: «(One Two)»
-say paragraphs($file, :enc<latin-1>);      # OUTPUT: «(One Two)»
-say paragraphs($file.open, :close);        # OUTPUT: «(One Two)»
-```
-
 ## Options
+
+`&paragraphs` accepts a `Str`, an `IO::Path` (with an optional `:enc`) or an open `IO::Handle` (with
+an optional `:close`).  Unlike `lines`, it reads a file all at once.
 
 `:limit` is the maximum number of paragraphs to return.
 
-<!-- doctest hidden => 'use _;' -->
-```raku
-say paragraphs("One\n\nTwo\n\nThree", :limit(2));   # OUTPUT: «(One Two)»
-```
-
-By default, the whitespace that separates paragraphs is removed: blank lines, trailing whitespace, and
-the indentation of a paragraph's first line (except in a list, where it shows how deep the item is).
-With `:!chomp`, everything is kept, so joining the paragraphs gives back the original text.
+By default, the whitespace between paragraphs is removed, and so is the indentation of a first line
+(but not that of a list item, which shows how deep the item is).  With `:!chomp`, everything is
+kept, so joining the paragraphs gives back the original text.  (A file's `\r\n` line endings become
+`\n`, as with `slurp`.)
 
 <!-- doctest hidden => 'use _;' -->
 ```raku
-my $text = "  One\n  Two\n\nThree\n";
+my $text = "    One\nparagraph.\n    Another.\n";
 
-say paragraphs($text).raku;                   # OUTPUT: «("One", "Two", "Three").Seq»
-say paragraphs($text, :!chomp).raku;          # OUTPUT: «("  One\n", "  Two\n\n", "Three\n").Seq»
+say paragraphs($text).raku;                   # OUTPUT: «("One\nparagraph.", "Another.").Seq»
 say paragraphs($text, :!chomp).join eq $text; # OUTPUT: «True»
 ```
+
+## Limits
+
+`&paragraphs` only looks at how lines begin, so it can guess wrong:
+
+  * Any line that begins with `-`, `+`, `*` or a number of one or two digits and a `.` starts a list
+    item, even if it is prose that happens to continue with `-5 degrees`.
+  * Text directly after an unindented list becomes part of the last item, unless there is a blank
+    line between them.
+  * An indented block, such as code, is split up: each line that is indented at least as far as the
+    paragraph's first line starts a new paragraph.
