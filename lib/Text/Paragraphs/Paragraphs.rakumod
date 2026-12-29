@@ -14,13 +14,13 @@ my token paragraph {
 
 our proto paragraphs(|) is export {*}
 
-multi paragraphs(Str:D $_, :$chomp=True, Real:D :$limit is copy =∞ --> Seq()) {
+multi paragraphs(Str:D $_, :$chomp=True, Real:D :$limit=∞ --> Seq()) {
     my $pos = 0;
-    gather until $pos ≥ .chars or $limit ≤ 0 {
+    head $limit, gather until $pos ≥ .chars {
         $pos = .match(&paragraph, :$pos).to;
         # Indentation shows how deep a bullet is, but for plain text it only separates paragraphs
         my $paragraph = $chomp ?? ($<bullet> ?? "$<ws>$<bullet>$<text>" !! ~$<text>).trim-trailing !! ~$/;
-        if $paragraph { take $paragraph; $limit-- }}
+        take $paragraph if $paragraph }
 }
 
 multi paragraphs(Cool:D       $c, :$chomp=True, Real:D :$limit=∞) { $c.Str.&paragraphs: :$chomp:$limit }
