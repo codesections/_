@@ -83,6 +83,8 @@ subtest "Paragraphs are kept by default", {
         §end
     #| A text that fits already stays as it is
     { wrap-words($readme) }.is: $readme;
+    #| Several blank lines are kept
+    { wrap-words("a\n\n\nb") }.is: "a\n\n\nb";
 
     #| Each item of a list keeps its own lines and its indentation
     { wrap-words("To\ndo:\n  * buy milk and\n    eggs\n  * sleep well\n2. rest", :length(14)) }.is:
