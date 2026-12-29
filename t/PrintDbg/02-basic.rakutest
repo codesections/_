@@ -51,7 +51,7 @@ subtest 'Prints the file and line of the call', {
 }
 
 subtest 'Names variables, and only variables', {
-    plan 14;
+    plan 17;
     my &body = { printed($_).subst(/^ '[' .*? '] '/).chomp };
     my $n = 42;
     #| Scalar
@@ -60,6 +60,15 @@ subtest 'Names variables, and only variables', {
     { body { dbg(my @a = 1, 2) } }.is('Array @a = [1, 2]');
     #| Hash
     { body { dbg(my %h = :1a) } }.is('Hash %h = {:a(1)}');
+    my Int $unset;
+    #| Scalar without a value
+    { body { dbg($unset) } }.is('Int $unset = Int');
+    my Int %typed{Str} = :1a;
+    #| Hash with types
+    { body { dbg(%typed) } }.is.like(/^ 'Hash[Int,Str] %typed = '/);
+    my &code = sub { };
+    #| Code
+    { body { dbg(&code) } }.is.like(/^ 'Sub &code = '/);
     #| In a list
     { body { dbg($n, 5) } }.is('(Int $n=42, 5)');
     #| With a named argument
