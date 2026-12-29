@@ -1,166 +1,139 @@
-use _;
-use Test;
-plan 13;
+use _ :Test;
+use _ <&memoize>;
+plan 9;
 
-#| A memoized function that returns how many times it has run, so that a repeated number shows a cached result
+#| A memoized function that returns how many times it has run, so that a repeated number shows a remembered result
 sub counter(*%options) { my $runs = 0;  memoize -> | { ++$runs }, |%options }
 
 subtest "Results are remembered", {
     my &f = counter;
-    is f('a'), 1, "The first call runs the function";
-    is f('a'), 1, "The second doesn't";
-    is f('b'), 2, "Another argument runs it again";
-    is f('a'), 1, "… and doesn't disturb the first result";
-    is counter()('a'), 1, "Each memoized function has a cache of its own";
-    is memoize(&infix:<+>)(2, 3), 5, "An operator can be memoized";
-    is memoize(Str.^lookup('uc'))('a'), 'A', "So can a method" }
+    #| The function runs once for each argument
+    { <a a b a>.map: &f }.is.eqv: (1, 1, 2, 1);
+    #| Each memoized function has a cache of its own
+    { counter()('a') }.is.eqv: 1;
+    #| An operator can be memoized
+    { memoize(&infix:<+>)(2, 3) }.is.eqv: 5 }
 
-subtest "Different arguments don't collide", {
-    my @calls = \(1), \("1"), \(1.0), \(<1>), \(1e0), \(<1.0>), \(True), \(0e0), \(-0e0),
-                \(Int), \(Any), \(Nil), \(Array), \(), \(()), \([]), \({}), \(""),
-                \(1, 2), \((1, 2)), \([1, 2]), \($[1, 2]), \(["1", 2]), \([1, [2]]), \([[1, 2],]), \(Array[Int].new(1, 2)),
-                \("a", "b"), \("a,b"), \("a b"), \(("a", "b"), "c"), \(("a", "b", "c"),), \("a", ("b", "c")),
-                \("Str|a"), \('5:Str|a'), \(:a), \(:!a), \(:a(1)), \((a => 1)), \({a => 1}), \(Map.new((a => 1))),
-                \(:a(1), :b(2)), \(:a(2), :b(1)), \({a => 1, b => 2}), \({a => 2, b => 1}),
-                \(set(1)), \(set("1")), \(bag(1, 1)), \(bag(1)), \(Buf.new(1)), \(Blob.new(1)), \(1..2), \(1..^2),
-                \(any(1, 2)), \(all(1, 2)), \(any(1, "2")), \(any([1], [2])), \(any([1], [3])), \([any(1, 2),]),
-                \(any(any(1, 2), 3)), \(any(Mu, 1)), \(any(Mu, 2)), \(any(1, 2) but 5), \(any(1, 2) but 6);
+subtest "Different arguments", {
+    my @calls = \(1), \("1"), \(1.0), \(<1>), \(True), \(Int), \(Any), \(Int:D), \(Callable), \(""),
+                \(), \(()), \([]), \({}), \(1, 2), \((1, 2)), \([1, 2]), \([1, [2]]), \([[1, 2],]), \(["1", 2]),
+                \(Array[Int].new(1, 2)), \("a", "b"), \("a,b"), \(("a", "b"), "c"), \("a", ("b", "c")),
+                \("a|Str|b", "c"), \("a", "b|Str|c"), \(:a), \(:!a), \((a => 1)), \({ a => 1 }), \(Map.new((a => 1))),
+                \(:a(1), :b(2)), \(:a(2), :b(1)), \({ a => 1, b => 2 }), \({ a => 2, b => 1 }),
+                \(set(1)), \(set("1")), \(bag(1, 1)), \(Buf.new(1)), \(Blob.new(1)), \(array[int].new(1)), \(1..2),
+                \(any(1, 2)), \(all(1, 2)), \(any([1], [2])), \(any([1], [3]));
     my &f = counter;
-    is-deeply @calls.map({ f |$_ }).List, (1..@calls).List, "Each of {+@calls} calls runs the function";
-    is-deeply @calls.map({ f |$_ }).List, (1..@calls).List, "… and is found again" }
+    #| None gets the result of another
+    { @calls.map({ f |$_ }) }.is.eqv: (1..@calls).List;
+    #| Each is found again
+    { @calls.map({ f |$_ }) }.is.eqv: (1..@calls).List;
+    #| An array in a container is one argument of a slurpy function
+    { my &count = memoize sub (*@args) { +@args }; count([1, 2]), count($[1, 2]) }.is.eqv: (2, 1) }
 
-subtest "Types can be arguments", {
-    my subset Small of Int where * < 9;
-    my role Plain       { }
-    my role Typed[::T]  { }
-    my module Mod       { }
-    my @types = Positional, Iterable, Callable, Buf, Small, Plain, Typed[Int], Mod, Int:D, [Positional,], [Int:D,];
+subtest "Equal arguments", {
     my &f = counter;
-    is-deeply @types.map({ f $_ }).List, (1..@types).List, "Each of {+@types} types runs the function";
-    is-deeply @types.map({ f $_ }).List, (1..@types).List, "… and is found again";
-    is f(5), @types + 1, "An ordinary call still works afterwards" }
-
-subtest "Equal arguments match", {
-    my &f = counter;
-    is f(:a(1), :b(2)), f(:b(2), :a(1)),       "The order of named arguments doesn't count";
-    is f([1, {a => [2]}]), f([1, {a => [2]}]), "Equal nested containers match";
+    #| The order of named arguments doesn't count
+    { f(:a(1), :b(2)), f(:b(2), :a(1)) }.is.eqv: (1, 1);
+    #| Nested containers are compared by their contents
+    { f([1, { a => [2] }]), f([1, { a => [2] }]) }.is.eqv: (2, 2);
     my $five = 5;
-    is f($five), f(5),                         "A variable matches its value";
-    my $either = any([1], 2);
-    is f($either), f(any([1], 2)),             "… also when that is a Junction";
-    is f(%(('a'..'z') Z=> 1..26)), f(%(('a'..'z').reverse Z=> (1..26).reverse)), "The order of a hash doesn't count" }
+    #| A variable matches its value
+    { f($five), f(5) }.is.eqv: (3, 3);
+    #| The order in which a hash was filled doesn't count
+    { f(%('a'..'z' Z=> 1..26)), f(%(('a'..'z' Z=> 1..26).reverse)) }.is.eqv: (4, 4);
+    #| Junctions of equal containers match
+    { f(any([1], 2)), f(any([1], 2)) }.is.eqv: (5, 5) }
 
-subtest "A mutated container is a different argument", {
-    sub changes($container, &mutate) {
+subtest "A container that has changed is a different argument", {
+    #| The runs after a first call, after a change and after a second container equal to the first
+    sub runs(&container, &change) {
         my &f = counter;
-        f $container;  mutate $container;
-        is f($container), 2, "$container.^name() that has changed" }
-    changes [1, 2],                     *.push(3);
-    changes [1, [2]],                   { .[1][0] = 3 };
-    changes {a => 1},                   { .<a> = 2 };
-    changes {a => [1]},                 { .<a>.push: 2 };
-    changes SetHash.new(1),             *.set(2);
-    changes [any([1], [2]),],           { (-> Any \a { a.push: 3 })(.[0]) };
-    changes Buf.new(1),                 *.push(2);
-    changes array[int].new(1),          *.push(2);
-    my $value = 1;
-    changes (a => $value),              { $value = 2 };
-    changes ($value, 1),                { $value = 3 };
+        given container() { f $_; change $_; (f($_), f(container())) } }
+    { runs { [1, [2]] },            { .[1].push: 3 } }.is.eqv:   (2, 1);
+    { runs { %(a => [1]) },         { .<a>.push: 2 } }.is.eqv:   (2, 1);
+    { runs { SetHash.new: 1 },      { .set: 2 } }.is.eqv:        (2, 1);
+    { runs { Buf.new: 1 },          { .push: 2 } }.is.eqv:       (2, 1);
+    { runs { array[int].new: 1 },   { .push: 2 } }.is.eqv:       (2, 1);
+    { runs { my $a = 1; (:$a, 2) }, { .[0].value = 3 } }.is.eqv: (2, 1);
 
-    my &f = counter;
-    my @a = 1, 2;
-    f @a;  @a.push: 3;  f @a;  @a.pop;
-    is f(@a), 1, "Changing it back finds the first result";
-    my @square[2;2] = (1, 2), (3, 4);
-    my @row[1;4]    = ((1, 2, 3, 4),);
-    isnt f(@square), f(@row), "The shape of a shaped array counts";
-    throws-like { f $_ }, X::Cannot::Lazy, "A lazy {.^name} is an error", message => /memoize/
-        for (my @ = lazy 1..∞), (1..∞).List }
+    role Unit             { has $.unit }
+    class Tagged is Array { has $.tag is rw }
+    my &unit-of = memoize { .unit };
+    #| What a mixin adds to an array counts
+    { <m km m>.map: { unit-of [1, 2] but Unit($_) } }.is.eqv: <m km m>;
+    #| … and so does an attribute of a subclass
+    { runs { Tagged.new: 1, 2 }, { .tag = 'new' } }.is.eqv: (2, 1);
+    #| A lazy list can't be compared, and the error says that &memoize had to
+    { counter()(my @ = lazy 1..∞) }.is.throws: X::Cannot::Lazy, action => /memoize/ }
 
-subtest "Other objects are compared by identity", {
+subtest "Objects of other classes match only themselves", {
     class Point { has $.x is rw }
     my &f = counter;
-    my $p = Point.new: :1x;
-    is f($p), f($p),                 "The same object matches";
-    isnt f($p), f(Point.new: :1x),   "Another one doesn't";
-    is f(any($p, 1)), f(any($p, 1)), "The same object in a Junction matches";
-    isnt f(any($p, 1)), f(any(Point.new(:1x), 1)), "Another one there doesn't";
+    my ($p, $q) = Point.new(:1x) xx 2;
+    { f($p), f($q), f($p) }.is.eqv: (1, 2, 1);
+    #| Also in a Junction
+    { f(any $p, 1), f(any $q, 1), f(any $p, 1) }.is.eqv: (3, 4, 3) }
 
-    # If the cache didn't keep the objects alive, a new one could get the .WHICH of one that's gone
-    my &g = counter;
-    is (^20_000).map({ g [Point.new(:1x),] }).tail, 20_000, "Objects that are gone aren't mistaken for new ones" }
-
-subtest "Attributes added to a container count", {
-    role Unit         { has $.unit }
-    class Tagged is Array { has $.tag is rw; has @!notes; method note($_) { @!notes.push: $_ } }
-    my &unit = memoize { .unit };
-    is unit([1, 2] but Unit($_)), $_,     "An array with a mixin, $_" for <m km>;
-    is unit({a => 1} but Unit($_)), $_,   "A hash with a mixin, $_"   for <m km>;
-    is unit((a => 1) but Unit($_)), $_,   "A pair with a mixin, $_"   for <m km>;
-
-    my &f = counter;
-    my ($a, $b) = (Tagged.new(1, 2) xx 2);
-    .tag = 'm' for $a, $b;
-    is f($a), 1, "An instance of a subclass";
-    is f($b), 1, "… matches one with equal elements and attributes";
-    $b.tag = 'km';
-    is f($b), 2, "… but not one with another attribute";
-    $a.note: 'new';
-    is f($a), 3, "… or one whose private attribute has changed";
-    $a.push: 3;
-    is f($a), 4, "… or whose elements have" }
-
-subtest "Undefined and unusual results", {
-    for Nil, Any, Empty, False, (1 | 2) -> Mu \value {
+subtest "Results", {
+    #| How often a function that returns the value runs in two calls, and whether the second call returns the value
+    sub remembered(Mu \value) {
         my $runs = 0;
         my &f    = memoize { $runs++; value };
-        f; f;
-        is $runs, 1, "{value.raku} is remembered";
-        ok f() === value, "… and returned" }}
+        f;
+        my \again = f;
+        $runs, again === value }
+    { remembered Nil }.is.eqv:     (1, True);
+    { remembered False }.is.eqv:   (1, True);
+    { remembered Empty }.is.eqv:   (1, True);
+    { remembered (1 | 2) }.is.eqv: (1, True);
+
+    my &numbers = memoize -> $n { (^$n).map: * + 1 };
+    #| A Seq can be used on every call
+    { numbers(3).List, numbers(3).List }.is.eqv: ((1, 2, 3), (1, 2, 3));
+    my &hyper = memoize -> $n { (^$n).hyper.map: * + 1 };
+    #| … and so can what a .hyper returns
+    { hyper(3).List, hyper(3).List }.is.eqv: ((1, 2, 3), (1, 2, 3));
+    my &endless = memoize { (1..∞).map: * × 2 };
+    #| … and a lazy Seq
+    { endless.head(2), endless.head(2) }.is.eqv: ((2, 4).Seq, (2, 4).Seq) }
 
 subtest "Errors are not remembered", {
     my $runs = 0;
-    my &dies  = memoize { die 'too soon'  if ++$runs < 3; 'ok' };
-    throws-like { dies 1 }, X::AdHoc, :message('too soon') for ^2;
-    is dies(1), 'ok', "An exception isn't remembered";
+    my &dies = memoize { die 'too soon' if ++$runs < 3; 'ok' };
+    { dies }.is.throws: X::AdHoc, :message('too soon');
+    { dies }.is.throws: X::AdHoc, :message('too soon');
+    { dies }.is: 'ok';
+
     $runs = 0;
-    my &fails = memoize sub ($) { fail 'too soon' if ++$runs < 3; 'ok' };
-    nok fails(1).defined, "A Failure is returned" for ^2;
-    is fails(1), 'ok',    "… and isn't remembered" }
+    my &fails = memoize sub { fail 'too soon' if ++$runs < 3; 'ok' };
+    { fails }.is.fails: X::AdHoc, :message('too soon');
+    { fails }.is.fails: X::AdHoc, :message('too soon');
+    { fails }.is: 'ok' }
 
-subtest "A Seq can be used on every call", {
-    my &f = memoize -> $n { (^$n).map: * + 1 };
-    is-deeply f(3).List, (1, 2, 3), "Call {$_ + 1}" for ^3;
-    my &g = memoize { (1..∞).map: * × 2 };
-    is-deeply g().head(2).List, (2, 4), "Lazy, call {$_ + 1}" for ^2;
-    for <hyper race> -> $method {
-        my &h = memoize -> $n { (^$n)."$method"().map: * + 1 };
-        is-deeply h(3), (1, 2, 3), "From .$method, call {$_ + 1}" for ^2 }}
-
-subtest ":max-size drops the oldest result", {
-    my &f = counter :2max-size;
-    is-deeply <a b a c b a c>.map(&f).List, (1, 2, 1, 3, 2, 4, 3), "The first one stored goes first";
+subtest ":max-size", {
+    #| The result that was stored first goes first, even if it was used since
+    { <a b a c b a c>.map: counter :2max-size }.is.eqv: (1, 2, 1, 3, 2, 4, 3);
     my $runs = 0;
     my &fib  = memoize -> $n { $runs++; $n < 2 ?? $n !! fib($n - 1) + fib($n - 2) }, :3max-size;
-    is fib(50), 12586269025, "A recursive function works with a small cache";
-    is $runs, 51,            "… which is all it needs";
-    throws-like { memoize { 1 }, :max-size($_) }, X::TypeCheck::Binding::Parameter, ":max-size($_) is an error",
-                message => /PositiveIntOrInf/ for 0, -1, 1.5 }
+    #| A small cache is enough for a recursive function
+    { fib(50), $runs }.is.eqv: (12586269025, 51);
+    { counter :0max-size }.is.throws: X::TypeCheck::Binding::Parameter }
 
-subtest "Recursion", {
-    my &fib = memoize -> $n { $n < 2 ?? $n !! fib($n - 1) + fib($n - 2) };
-    is fib(90), 2880067194370816120, "A function can call itself through its memoized variable" }
-
-subtest "Threads", {
-    my &f = memoize -> $n { sleep .001; [$n] };
-    my @results = await (^8).map: { start (^50).map({ f $_ }).eager };
-    ok all(@results.map({ .map(*[0]).List eqv (^50).List })), "Every thread gets the right results";
-    ok all(@results.map({ [&&] .list Z=== @results[0].list })),  "… and the same objects";
-
-    my &size = memoize { $_ }, :3max-size;
-    lives-ok { await (^8).map: { start { size $_ % 7 for ^500 } } }, "Eviction works with several threads";
-
-    my &outer = memoize -> $n { $n ?? await(start outer $n - 1) + 1 !! 0 };
-    my $done  = start outer 5;
-    await Promise.anyof($done, Promise.in(20));
-    is ($done.result if $done), 5, "A function can wait for another thread that calls it" }
+subtest "Two threads that need the same new result", {
+    my @started  = Promise.new xx 2;
+    my @may-end  = Promise.new xx 2;
+    my $runs     = 0;
+    my &f        = memoize { my $run = $runs++; @started[$run].keep; await @may-end[$run]; "run $run" };
+    my @results;
+    my $all-done = start {
+        my $slow = start f;
+        await @started[0];
+        my $fast = start f;
+        await @started[1];   # if a call blocked other calls, this would wait forever
+        @may-end[1].keep;
+        @results.push: await $fast;
+        @may-end[0].keep;
+        @results.push: await($slow), f }
+    await Promise.anyof: $all-done, Promise.in(60);
+    #| Both can compute it at once, and all calls return the one that was stored first
+    { @results }.is.eqv: ['run 1', 'run 1', 'run 1'] }

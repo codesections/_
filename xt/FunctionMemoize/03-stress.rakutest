@@ -1,0 +1,41 @@
+use _ :Test;
+use _ <&memoize>;
+plan 3;
+
+subtest "Many threads that store new results at once", {
+    my &double  = memoize * × 2;
+    #| Each call gets the right result
+    { my @results = await (^8).map: -> $thread { start { (^2000).map({ double $_ × 8 + $thread }).eager } };
+      (^8).grep: -> $thread { @results[$thread] !eqv (^2000).map({ ($_ × 8 + $thread) × 2 }).List } }.is.eqv: ();
+
+    my atomicint $runs = 0;
+    my &again = memoize { $runs⚛++; [$_] };
+    await (^8).map: { start { again $_ for ^500 } };
+    my $before = $runs;
+    again $_ for ^500;
+    #| Nothing that was stored is lost
+    { $runs }.is.eqv: $before }
+
+subtest "Many threads and a small cache", {
+    my atomicint $runs = 0;
+    my &f = memoize { $runs⚛++; $_ }, :3max-size;
+    #| Each call gets the right result
+    { (await (^8).map: { start { (^1000).grep: { f($_ % 7) ≠ $_ % 7 } } }).flat }.is.eqv: ();
+    f $_ for 100..102;
+    my $before = $runs;
+    f $_ for 100..102;
+    #| Afterwards the cache still holds 3 results
+    { $runs - $before }.is.eqv: 0;
+    f $_ for 103, 100, 101, 102;
+    #| … and no more
+    { $runs - $before }.is.eqv: 4 }
+
+subtest "Objects that are gone", {
+    class Point { has $.x }
+    my $runs = 0;
+    my &f    = memoize { ++$runs };
+    # If the cache didn't keep the objects alive, a new one could get the .WHICH of one that's gone.
+    # (On Rakudo 2025.12, that happens to thousands of these; on 2026.11, it wasn't seen)
+    f Point.new(:1x) for ^20_000;
+    #| A new object never gets the result of an old one
+    { $runs }.is.eqv: 20_000 }

@@ -1,0 +1,37 @@
+use _ :Test;
+use _ <&memoize>;
+plan 1;
+
+# To repeat a failure, set LOWBAR_SEED to the number in its description.
+my $seed = +(%*ENV<LOWBAR_SEED> // (^10⁹).pick);
+srand $seed;
+
+# The strings look like parts of the cache's keys, which must not let one call pass for another
+sub random-text { [~] <a |Str|>.roll: (1..3).pick }
+sub random-value($depth) {
+    sub parts { random-value($depth - 1) xx (^3).pick }
+    given (^($depth ?? 14 !! 8)).pick {
+        when 0..5 { random-text }
+        when 6    { (1, 1.0, 1e0, <1>, True).pick }
+        when 7    { (Int, Str, Any, Array).pick }
+        when 8|9  { parts.List }
+        when 10|11 { parts.Array }
+        when 12   { %(random-text() => random-value($depth - 1)) }
+        when 13   { set(random-text) } } }
+sub random-call { my @args = random-value(2) xx (1..3).pick;  my %named = |(:a(random-text)) if (^4).pick == 0;
+                  \(|@args, |%named) }
+
+subtest "Random arguments (LOWBAR_SEED=$seed)", {
+    my $runs = 0;
+    my &f    = memoize -> | { $runs++ };
+    my @known;   # the calls so far, each at the index that is its result
+    my @wrong;
+    for ^800 {
+        my $call     = random-call;
+        my $expected = @known.first(* eqv $call, :k) // +@known;
+        @known.push: $call if $expected == @known;
+        my $got      = f |$call;
+        @wrong.push: $call => (:$expected, :$got) if $got ≠ $expected;
+        last if @wrong }
+    #| A call gets the result of an earlier one exactly if their arguments are eqv
+    { @wrong }.is.eqv: [] }
