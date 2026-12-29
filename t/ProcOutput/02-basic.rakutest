@@ -5,99 +5,110 @@ plan 8;
 my $here     = $?FILE.IO.absolute.IO;
 my $big      = 'i' x 300_000;   # more than a pipe's buffer holds
 my \Failed   = X::ProcOutput::Failed;
-my %with-a   = |%*ENV, LOWBAR_A => 'x';
-my %with-b   = |%*ENV, LOWBAR_B => 'y';
+my %with-a   = |%*ENV, LOWBAR_A => 'a';
+my %with-b   = |%*ENV, LOWBAR_B => 'b';
 
 #| The code's value, or an error if it takes so long that it must be hanging
 sub in-time(&code) {
     my $value = start code();
     await Promise.anyof($value, Promise.in(120));
-    $value ?? $value.result !! die "still running after 2 minutes" }
+    $value ?? $value.result !! die "output-of is still waiting after 2 minutes" }
 
 #| Run Raku code as a command of its own
 sub raku(Str $code, *@args, *%options) { in-time { output-of $*EXECUTABLE, '-e', $code, @args, |%options } }
 
-subtest "Arguments and options", {
+subtest "What output-of returns", {
+    #| output-of returns STDOUT without STDERR, with \r\n and the last newline, but without a byte order mark
+    { raku 'note "a note"; $*OUT.write: Blob.new: 0xEF, 0xBB, 0xBF, |"a\r\nb\n".encode' }.is: "a\r\nb\n";
+    #| output-of normalizes the text: an e and an accent are one character
+    { raku '$*OUT.write: Blob.new: 101, 204, 129' }.is: 'é';
+    my $bytes = Blob.new: 97, 255, 10, 195;
+    #| Bytes that aren't UTF-8 go through :in and the output unchanged, as utf8-c8
+    { raku('$*OUT.write: $*IN.slurp(:bin)', :in($bytes.decode: 'utf8-c8')).encode('utf8-c8').list }.is.eqv:
+        $bytes.list }
+
+subtest "What the command gets", {
     my @args = 'a b', '', '*', '$HOME', '%PATH%', 'x;y', "it's", 'é', 42;
-    my $code = q[note "a note";
-                 say (@*ARGS.map(~*), %*ENV<LOWBAR_A LOWBAR_B>, "02-basic.rakutest".IO.e, $*IN.slurp(:bin).list)».List.raku];
+    my $code = '.raku.put for @*ARGS.map(~*).List, $*IN.slurp(:bin).list, %*ENV<LOWBAR_A LOWBAR_B>, $*CWD.basename';
     my %*ENV = %with-b;
     my $*CWD = $here.parent(2);
-    #| The program gets each argument unchanged, :in, only what's in :env, and a :cwd that's relative to $*CWD.
-    #| Its STDOUT is returned, with the last newline and without STDERR
-    { raku($code, @args, :in("é\r\nb\n"), :cwd($here.parent.basename), :env(%with-a)).subst("\r\n", "\n") }.is:
-        (@args.map(~*), ('x', Any), True, "é\r\nb\n".encode.list)».List.raku ~ "\n" }
 
-subtest "The defaults", {
-    my %*ENV = %with-b;
-    my $*CWD = $here.parent;
-    #| The program gets %*ENV and $*CWD.  Its output is unchanged, but for the
-    #| byte order mark at its start: \r\n stays, and an e and an accent are one character
-    { raku '$*OUT.write: Blob.new: 0xEF, 0xBB, 0xBF, |"%*ENV<LOWBAR_B> {"02-basic.rakutest".IO.e} ".encode,
-                                   13, 10, 101, 204, 129' }.is:
-        "y True \r\né";
+    my ($args, $in, $env, $cwd) = raku($code, @args, :in("é\r\nb\n"), :env(%with-a), :cwd<ProcOutput>).lines;
+    #| The command gets each argument unchanged
+    { $args }.is: @args.map(~*).List.raku;
+    #| The command reads the text in :in from its STDIN, unchanged
+    { $in }.is: "é\r\nb\n".encode.list.raku;
+    #| The command's environment is :env, without the rest of %*ENV
+    { $env }.is: ('a', Any).raku;
+    #| A relative :cwd starts from $*CWD
+    { $cwd }.is: '"ProcOutput"';
 
-    my $program = q:to/END/;
-        use Proc::Output;
-        Promise.in(100).then: { exit 1 };   # in case one of the commands waits forever
-        my @echo = $*EXECUTABLE, '-e', 'print "[$*IN.slurp()]"';
-        print output-of(@echo, :in('')), output-of(@echo);
-        END
-    my @include = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map: { "-I{.prefix.absolute}" };
-    #| Without :in, the command shares your STDIN; an empty :in is an empty STDIN
-    { in-time { output-of $*EXECUTABLE, @include, '-e', $program, :in('mine') } }.is: '[][mine]' }
+    ($args, $in, $env, $cwd) = raku($code, :in('')).lines;
+    #| Without :env, the command gets %*ENV
+    { $env }.is: (Any, 'b').raku;
+    #| Without :cwd, the command runs in $*CWD
+    { $cwd }.is: $*CWD.basename.raku }
 
 subtest "An empty :env", {
     if $*DISTRO.is-win { skip "A program may need some of its environment to start on Windows" }
     else {
         my %*ENV = %with-b;
-        #| Nothing is added to it
+        #| With an empty :env, the command gets nothing from %*ENV
         { output-of '/bin/sh', '-c', 'echo "[$LOWBAR_B]"', :env(%()) }.is: "[]\n" }}
 
-subtest "Much text, and bytes that aren't UTF-8", {
-    my $bytes  = Blob.new: |(97, 255, 10) xx 100_000, 195;
-    my $output = raku '$*OUT.write: $*IN.slurp(:bin)', :in($bytes.decode: 'utf8-c8');
-    #| .encode('utf8-c8') gives back the bytes, which went in and came out
-    { $output.encode('utf8-c8') eq $bytes }.is.true;
-    #| A program that fills STDERR and then STDOUT, and never reads its :in, doesn't hang
+subtest "STDIN without text", {
+    my $program = q:to/END/;
+        use Proc::Output;
+        Promise.in(60).then: { note "a command still waits for the end of its STDIN"; exit 1 };
+        my @echo = $*EXECUTABLE, '-e', 'print "[$*IN.slurp()]"';
+        print output-of(@echo, :in('')), output-of(@echo);
+        END
+    my @include = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map: { "-I{.prefix.absolute}" };
+    #| An empty :in is an empty STDIN; without :in, the command shares the STDIN of its caller (here, "mine")
+    { in-time { output-of $*EXECUTABLE, @include, '-e', $program, :in('mine') } }.is: '[][mine]' }
+
+subtest "Much text", {
+    #| A command can read more from :in, and print more, than a pipe holds
+    { raku('print $*IN.slurp', :in($big)).chars }.is.eqv: 300_000;
+    #| A command that fills STDERR, then STDOUT, and never reads its :in doesn't hang
     { raku('$*ERR.print("e" x 300_000); print "o" x 300_000', :in($big)).chars }.is.eqv: 300_000 }
 
 subtest "A command that fails", {
     my $code = '$*OUT.print("out"); $*ERR.write("disk on fire ".encode ~ Blob.new(255)); exit 3';
-    #| The exception has all that there is to know; its message shows the arguments, the exit code and STDERR
+    #| The exception has the command, how it ended and all its output; the message quotes "a b" and shows STDERR
     { raku $code, 'a b' }.is.throws: Failed,
         command  => (~$*EXECUTABLE, '-e', $code, 'a b'),
         exitcode => 3,
         signal   => 0,
         out      => 'out',
         err      => Blob.new(|'disk on fire '.encode, 255).decode('utf8-c8'),
-        message  => /'"a b"' .*? 3 .* 'disk on fire'/ }
+        message  => /'"a b"' .*? 3 .* 'disk on fire'/;
 
-subtest "A command that fails without a word", {
-    if $*DISTRO.is-win { skip "Windows has no /bin/sh and no signals" }
+    if $*DISTRO.is-win { skip "Windows has no /bin/sh and no signals", 2 }
     else {
-        #| It's noticed all the same, and the message is one line
+        #| A command that fails without a word is noticed too, and the message is one line
         { output-of '/bin/sh', '-c', 'exit 1' }.is.throws: Failed,
             exitcode => 1, signal => 0, err => '', message => /^ \N+ $/;
-        #| If it was killed, the exception has the signal
+        #| The exception for a command that was killed has the signal, and an exit code of 0
         { output-of '/bin/sh', '-c', 'kill -KILL $$' }.is.throws: Failed,
             exitcode => 0, signal => 9, message => /'KILL' .* 9/ }}
 
 subtest "A command that can't be started", {
-    #| There's no such program (and so nobody to read :in)
+    #| A program that doesn't exist gives an exit code of -1, a reason in .err, and no wait for a reader of :in
     { in-time { output-of 'lowbar-no-such-program', 'x', :in($big) } }.is.throws: Failed,
         exitcode => -1, signal => 0, err => /./, message => /'lowbar-no-such-program'/;
-    #| There's no such directory, and .err says so
+    #| If :cwd doesn't exist, .err names that directory
     { output-of $*EXECUTABLE, '-e', '1', :cwd($*TMPDIR.add: 'lowbar-no-such-dir') }.is.throws: Failed,
         exitcode => -1, err => /'lowbar-no-such-dir'/ }
 
 subtest "Arguments that can't be passed on", {
-    #| A NUL character
+    #| output-of refuses an argument with a NUL character
     { output-of $*EXECUTABLE, '-e', '1', "a\0b" }.is.throws: X::AdHoc;
-    #| An undefined value
+    #| output-of refuses an undefined argument
     { output-of $*EXECUTABLE, '-e', '1', Str }.is.throws: X::AdHoc;
-    #| A Failure, whose own error is thrown
-    { output-of $*EXECUTABLE, '-e', '1', Failure.new('no such file') }.is.throws: X::AdHoc, message => 'no such file';
+    #| output-of throws the error of a Failure that it gets as an argument
+    { output-of $*EXECUTABLE, '-e', '1', Failure.new('no such file') }.is.throws:
+        X::AdHoc, message => 'no such file';
     my @none;
-    #| No command at all
+    #| output-of refuses an empty list, which has no command
     { output-of @none }.is.throws: X::AdHoc }

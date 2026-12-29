@@ -7,68 +7,68 @@ subtest "Merging", {
     my %b = x => { q => { s => 3, t => 4 } },         z => 4;
     #| Later values win, and nested hashes are merged at every depth
     { merge-hashes %a, %b }.is.eqv: %(x => { p => 1, q => { r => 2, s => 3, t => 4 } }, y => 2, z => 4);
-    #| The last of three hashes wins
-    { merge-hashes(%a, %b, { x => { p => 5 } })<x><p> }.is.eqv: 5;
-    #| No hashes give an empty one
+    #| Of three hashes, the last one wins
+    { merge-hashes { a => { :1p } }, { a => { :2p } }, { a => { :3p } } }.is.eqv: %(a => { :3p });
+    #| Without arguments, merge-hashes gives an empty hash
     { merge-hashes }.is.eqv: %();
-    #| Empty hashes change nothing
+    #| Merging with empty hashes changes nothing
     { merge-hashes {}, { :1a }, {} }.is.eqv: %(:1a);
-    #| … and neither do empty nested ones
+    #| Merging a nested hash with an empty one changes nothing
     { merge-hashes { s => { :1p } }, { s => {} } }.is.eqv: %(s => { :1p }) }
 
 subtest "Values that aren't hashes on both sides: the later one wins", {
-    #| A number replaces a hash
+    #| A later number replaces a hash
     { merge-hashes { a => { :1b } }, { :2a } }.is.eqv: %(:2a);
-    #| A hash replaces a number
+    #| A later hash replaces a number
     { merge-hashes { :2a }, { a => { :1b } } }.is.eqv: %(a => { :1b });
-    #| Arrays aren't joined
+    #| A later array replaces an array, and isn't joined to it
     { merge-hashes { a => [1, 2] }, { a => [3] } }.is.eqv: %(a => [3]);
     #| A List stays a single value
     { merge-hashes { a => (1, 2) }, { b => (3, 4) } }.is.eqv: %(a => (1, 2), b => (3, 4));
-    #| A Set isn't merged like a hash
+    #| A later Set replaces a hash, and isn't merged with it
     { merge-hashes { a => { :1b } }, { a => set <x> } }.is.eqv: %(a => set <x>);
-    #| An undefined value wins too
+    #| A later undefined value replaces a number
     { merge-hashes { :1a }, { a => Int } }.is.eqv: %(a => Int);
-    #| … even the type Hash
+    #| The type Hash, being undefined, replaces a hash
     { merge-hashes { a => { :1b } }, { a => Hash } }.is.eqv: %(a => Hash) }
 
 subtest "Other kinds of hash", {
     my $map = Map.new: (a => Map.new((:1b)));
-    #| A Map merges with a Hash
+    #| A Map is merged with a Hash
     { merge-hashes $map, { a => { :2c } } }.is.eqv: %(a => { :1b, :2c });
-    #| … and becomes a Hash, inside too
+    #| A Map, and a Map in it, become Hashes in the result
     { merge-hashes $map }.is.eqv: %(a => { :1b });
     my %by-number{Int} = 1 => 'one';
-    #| Keys become strings
+    #| Keys of other types become strings
     { merge-hashes %by-number, { 1 => 'uno' } }.is.eqv: %('1' => 'uno') }
 
-subtest "The result is independent of the inputs", {
+subtest "The result is independent of the arguments", {
     my %a = x => { p => { :1q } }, only => { a => { :1b } };
     my %b = x => { p => { :2r } }, new  => { c => { :1d } };
     my $before = (%a, %b).raku;
     my %merged = merge-hashes %a, %b;
-    #| Merging doesn't change the inputs
+    #| Merging doesn't change the arguments
     { (%a, %b).raku }.is: $before;
     %merged<x><p><q> = %merged<only><a><b> = %merged<new><c><d> = %merged<x><s> = 9;
-    #| … and neither does changing the result
+    #| Setting values in the result, at any depth, doesn't change the arguments
     { (%a, %b).raku }.is: $before;
     merge-hashes(%a)<only><a><b> = 9;
-    #| … nor the result for one hash
+    #| Setting a nested value in the result for a single hash doesn't change that hash
     { (%a, %b).raku }.is: $before }
 
 subtest "Wrong arguments", {
     my %a = :1a, :2b;
-    #| A list of pairs is refused, and the message says which argument it is, and its type
+    #| merge-hashes refuses a list of pairs, and the message has the argument's position and type
     { merge-hashes %a, %a.pairs.List }.is.throws: X::AdHoc, message => /2 .* List/;
-    #| So is a single pair
+    #| merge-hashes refuses a Pair, and the message has the argument's position and type
     { merge-hashes %a, (b => 2) }.is.throws: X::AdHoc, message => /2 .* Pair/;
-    #| … and an array of hashes that isn't slipped in
+    #| merge-hashes refuses an array of hashes, and the message has the argument's position and type
     { merge-hashes [%a, %a] }.is.throws: X::AdHoc, message => /1 .* Array/;
-    #| … and an undefined argument
+    #| merge-hashes refuses an undefined argument, even the type Hash
     { merge-hashes %a, Hash }.is.throws: X::AdHoc;
 
     sub load { fail 'no such file' }
-    #| A Failure keeps its own error
+    #| merge-hashes throws the error of a Failure that it gets
     { merge-hashes %a, load }.is.throws: X::AdHoc, message => 'no such file';
-    #| … also if the caller has tested it
+    #| merge-hashes throws the error of a Failure also if the caller has tested, and so handled, it
     { my $config = load; $config.so; merge-hashes %a, $config }.is.throws: X::AdHoc, message => 'no such file' }

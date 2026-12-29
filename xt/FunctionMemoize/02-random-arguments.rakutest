@@ -1,6 +1,6 @@
 use _ :Test;
 use _ <&memoize>;
-plan 1;
+plan 2;
 
 # To repeat a failure, set LOWBAR_SEED to the number in its description.
 my $seed = +(%*ENV<LOWBAR_SEED> // (^10⁹).pick);
@@ -21,17 +21,12 @@ sub random-value($depth) {
 sub random-call { my @args = random-value(2) xx (1..3).pick;  my %named = |(:a(random-text)) if (^4).pick == 0;
                   \(|@args, |%named) }
 
-subtest "Random arguments (LOWBAR_SEED=$seed)", {
-    my $runs = 0;
-    my &f    = memoize -> | { $runs++ };
-    my @known;   # the calls so far, each at the index that is its result
-    my @wrong;
-    for ^800 {
-        my $call     = random-call;
-        my $expected = @known.first(* eqv $call, :k) // +@known;
-        @known.push: $call if $expected == @known;
-        my $got      = f |$call;
-        @wrong.push: $call => (:$expected, :$got) if $got ≠ $expected;
-        last if @wrong }
-    #| A call gets the result of an earlier one exactly if their arguments are eqv
-    { @wrong }.is.eqv: [] }
+my @runs;   # the arguments of each run
+my &f       = memoize -> |call { @runs.push: call; call.raku };
+my @calls   = random-call() xx 800;
+my @results = @calls.map: { f |$_ };
+
+{ (@calls».raku Z=> @results).grep({ .key ne .value }).head(1) }.is
+    .described("No call gets the result of another (shown: the call => the other; LOWBAR_SEED=$seed)").eqv: ();
+{ @runs.repeated(:with(&[eqv])).head(1) }.is
+    .described("The function runs once for eqv arguments (shown: some that ran twice, LOWBAR_SEED=$seed)").eqv: ();
