@@ -92,8 +92,10 @@ subtest "Waiting", {
     # In each of these, a mistake would add 10 seconds
     #| :backoff(1000) doesn't apply to the first wait, of .01 seconds
     { seconds :2attempts, :delay(.01), :backoff(1000) }.is.cmp: '<', 5;
-    #| :max-delay(.01) limits both the first wait, of 10 seconds, and the later ones
-    { seconds :delay(10), :max-delay(.01), :backoff(1000) }.is.cmp: '<', 5;
+    #| :max-delay(.01) limits the first wait, for which :delay(10) asks
+    { seconds :2attempts, :delay(10), :max-delay(.01) }.is.cmp: '<', 5;
+    #| :max-delay(.01) limits the second wait, which :backoff(1000) would make 10 seconds
+    { seconds :delay(.01), :max-delay(.01), :backoff(1000) }.is.cmp: '<', 5;
     #| With :delay(0), retry never waits, whatever the :backoff
     { seconds :delay(0), :backoff(10) }.is.cmp: '<', 5;
     #| retry doesn't wait after the last run

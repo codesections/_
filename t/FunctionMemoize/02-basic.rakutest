@@ -50,21 +50,20 @@ subtest "A container that has changed is a different argument", {
     class Tagged is Array { has $!tag;  method set-tag($!tag) { } }
 
     for ('nested array',                   { [1, [2]] },              { .[1].push: 3 }),
-        ('array in a hash',                { %(a => [1]) },           { .<a>.push: 2 }),
+        ('hash of arrays',                 { %(a => [1]) },           { .<a>.push: 2 }),
         ('SetHash',                        { SetHash.new: 1 },        { .set: 2 }),
         ('Buf',                            { Buf.new: 1 },            { .push: 2 }),
         ('native array',                   { array[int].new: 1 },     { .push: 2 }),
-        ('Pair in a List',                 { my $a = 1; (:$a, 2) },   { .[0].value = 3 }),
-        ('private attribute of an Array',  { Tagged.new: 1, 2 },      { .set-tag: 'new' })
+        ('List of a Pair and a number',    { my $a = 1; (:$a, 2) },   { .[0].value = 3 }),
+        ('container with an attribute',    { Tagged.new: 1, 2 },      { .set-tag: 'new' })
       -> ($what, &container, &change) {
         my &f = counter;
         given container() {
             f $_;
             change $_;
-            { f $_ }.is.described("The function runs again after a change to a $what").eqv: 2 }
+            { f $_ }.is.described("The function runs again after a change in a $what").eqv: 2 }
         { f container() }.is
-            .described("The function doesn't run for a container equal to the first before the change to a $what")
-            .eqv: 1 }
+            .described("After a change in a $what, a new one with the old contents gets the old result").eqv: 1 }
 
     my &unit-of = memoize { .unit };
     #| Arrays with equal elements but another role mixed in are different arguments

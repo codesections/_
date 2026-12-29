@@ -18,8 +18,10 @@ sub in-time(&code) {
 sub raku(Str $code, *@args, *%options) { in-time { output-of $*EXECUTABLE, '-e', $code, @args, |%options } }
 
 subtest "What output-of returns", {
-    #| output-of returns STDOUT without STDERR, with \r\n and the last newline, but without a byte order mark
-    { raku 'note "a note"; $*OUT.write: Blob.new: 0xEF, 0xBB, 0xBF, |"a\r\nb\n".encode' }.is: "a\r\nb\n";
+    #| output-of returns STDOUT without STDERR, with \r\n and the last newline
+    { raku('note "a note"; $*OUT.write: "a\r\nb\n".encode').raku }.is: "a\r\nb\n".raku;
+    #| output-of removes a byte order mark (character 65279) at the start of STDOUT, here before an a (97)
+    { raku('$*OUT.write: Blob.new: 0xEF, 0xBB, 0xBF, 97').ords.List }.is.eqv: (97,);
     #| output-of normalizes the text: an e and an accent are one character
     { raku '$*OUT.write: Blob.new: 101, 204, 129' }.is: 'é';
     my $bytes = Blob.new: 97, 255, 10, 195;
@@ -80,7 +82,7 @@ subtest "Much text", {
 
 subtest "A command that fails", {
     my $code = '$*OUT.print("out"); $*ERR.write("disk on fire ".encode ~ Blob.new(255)); exit 3';
-    #| The exception has the command, how it ended and all its output; the message quotes "a b" and shows STDERR
+    #| output-of throws for a command that exits with 3; the message quotes its argument "a b" and shows its STDERR
     { raku $code, 'a b' }.is.throws: Failed,
         command  => (~$*EXECUTABLE, '-e', $code, 'a b'),
         exitcode => 3,
@@ -91,10 +93,10 @@ subtest "A command that fails", {
 
     if $*DISTRO.is-win { skip "Windows has no /bin/sh and no signals", 2 }
     else {
-        #| A command that fails without a word is noticed too, and the message is one line
+        #| output-of throws for `exit 1` without any output, and the message is one line
         { output-of '/bin/sh', '-c', 'exit 1' }.is.throws: Failed,
             exitcode => 1, signal => 0, err => '', message => /^ \N+ $/;
-        #| The exception for a command that was killed has the signal, and an exit code of 0
+        #| output-of throws for a command killed by a signal (sh, by kill -KILL): .signal is 9 and .exitcode is 0
         { output-of '/bin/sh', '-c', 'kill -KILL $$' }.is.throws: Failed,
             exitcode => 0, signal => 9, message => /'KILL' .* 9/ }}
 

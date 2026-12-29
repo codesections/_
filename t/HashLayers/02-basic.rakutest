@@ -50,11 +50,12 @@ subtest "The result is independent of the arguments", {
     #| Merging doesn't change the arguments
     { (%a, %b).raku }.is: $before;
     %merged<x><p><q> = %merged<only><a><b> = %merged<new><c><d> = %merged<x><s> = 9;
-    #| Setting values in the result, at any depth, doesn't change the arguments
+    #| Setting values in the result to 9, at any depth, doesn't change the arguments
     { (%a, %b).raku }.is: $before;
-    merge-hashes(%a)<only><a><b> = 9;
-    #| Setting a nested value in the result for a single hash doesn't change that hash
-    { (%a, %b).raku }.is: $before }
+
+    my %single = a => { b => { :1c } };
+    #| Setting a nested value to 9 in the result for a single hash doesn't change that hash
+    { merge-hashes(%single)<a><b><c> = 9; %single }.is.eqv: %(a => { b => { :1c } }) }
 
 subtest "Wrong arguments", {
     my %a = :1a, :2b;
