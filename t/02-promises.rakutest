@@ -32,8 +32,8 @@ is-deeply modules($root.add: 'lib').sort.List,
           'META6.json lists every module';
 
 is-deeply $lowbar.lines.grep(/^ [use | need] \s/).sort.List,
-          %provides.keys.map({ "use {$_}:ver<{%meta<version>}+>:auth<{%meta<auth>}>;" }).sort.List,
-          '`_` loads every sub-package, and only by the same author and not from an older version';
+          %provides.keys.map({ "use {$_}:ver<{%meta<version>}>:auth<{%meta<auth>}>;" }).sort.List,
+          '`_` loads every sub-package, and only by the same author and of the same version';
 
 for %provides.sort -> (:key($name), :value($path)) {
     subtest $name, {

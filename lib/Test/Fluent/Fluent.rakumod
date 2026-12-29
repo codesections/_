@@ -2,7 +2,7 @@ unit module Test::Fluent;
 use Test;
 
 # These don't belong in a test chain; re-exported in _.rakumod
-# (At BEGIN time because Rakudos before 2026 can't look up Test::EXPORT::DEFAULT at run time)
+# (At BEGIN time because Rakudos before 2026.09 can't look up Test::EXPORT::DEFAULT at run time)
 BEGIN OUR::{$_} := Test::EXPORT::DEFAULT::{$_}
     for <&plan &done-testing &subtest &diag &todo &skip &skip-rest &pass &flunk &bail-out &use-ok &eval-dies-ok &eval-lives-ok>;
 

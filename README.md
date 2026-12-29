@@ -41,7 +41,8 @@ Install `_` with
 zef install '_:auth<zef:codesections>'
 ```
 
-`_` is tested on Rakudo 2022.07 and later.
+`_` supports Rakudo releases from roughly the past year (currently 2025.12 and later), and you can use
+it from both Raku 6.d and `v6.e.PREVIEW`.  The minimum version goes up when `_` has a new release.
 
 ## Usage
 
@@ -64,9 +65,6 @@ statement:
 ```raku
 use _:ver<0.0.3>:auth<zef:codesections> <&dbg &wrap-words>;
 ```
-
-This fixes the version of `_` itself, but not of its sub-packages: if a later `_` is installed too,
-you get the later `&wrap-words`.
 
 You can also use any sub-package by itself, e.g., `use Text::Wrap;`.
 

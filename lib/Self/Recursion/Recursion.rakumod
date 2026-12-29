@@ -12,7 +12,7 @@ class X::_::Unsupported is Exception is export {
 #| an argument – and thus not the block of an `if`)
 our sub term:<&_> is export {
     # Only nqp can walk outwards through the enclosing blocks: `callframe` walks through the callers
-    # (These are $variables because a &variable could not be rebound before Rakudo 2026)
+    # (These are $variables because a &variable could not be rebound before Rakudo 2026.09)
     my $scope   := nqp::ctxcaller(nqp::ctx);
     my $calling := nqp::getcodeobj(nqp::ctxcode($scope));
     my $fn      := $calling;

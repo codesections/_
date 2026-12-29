@@ -46,7 +46,7 @@ sub key(Mu \arg, :@keep-alive! --> Str) {
         default                       { @keep-alive.push(arg<>); return arg.WHICH.Str }};
 
     # The attributes that a subclass or a mixin adds to a core container
-    @parts.append: arg.^attributes.grep({ !(.package =:= CORE::{.package.^name}) }).map({ part .get_value(arg) });
+    @parts.append: arg.^attributes.grep({ .package !=== CORE::{.package.^name} }).map({ part .get_value(arg) });
 
     # `f([1, 2])` and `f($[1, 2])` differ for a slurpy &f.  The lengths keep ("a", "b") and ("a,b",) apart
     ((arg.VAR.^name if arg.^does(Iterable)), arg.WHAT.WHICH.Str, |@parts).map({ "{.chars}:$_" }).join

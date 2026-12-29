@@ -85,7 +85,7 @@ subtest “After `exit`”, {
     is %ran<lines>.grep(*.IO.e).elems, 0,      “… which are both removed”;
     %ran = program ‘use _; await start { with-tempdir { .put; exit 0 } }’;
     ok %ran<lines> == 1 && !%ran<lines>[0].IO.e, “`exit` in another thread removes the directory too”;
-    # Before 2026, the sub that `_` exports does not see the same `my` variables as File::Temporary itself does
+    # (Once, the sub that `_` exports did not see the same `my` variables as File::Temporary itself does)
     %ran = program ‘{ use _;               with-tempdir { .put; .add("file").spurt("x") } }
                     { use File::Temporary; with-tempdir { .put; { use _; with-tempdir { .put; exit 0 } } } }’;
     ok %ran<lines> == 3 && !%ran<lines>.first(*.IO.e), “… also where a program imports &with-tempdir in two ways” }

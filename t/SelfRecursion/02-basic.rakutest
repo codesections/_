@@ -1,6 +1,7 @@
 use Test;
 
-unit sub MAIN(Bool :b(:$bench), :r(:$runs)=1000);
+my $bench = '-b' ∈ @*ARGS;   # (no MAIN, which t/run-all.raku --language=6.e.PREVIEW wouldn't call)
+my $runs  = 1000;
 
 
 { use _;

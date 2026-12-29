@@ -35,7 +35,7 @@ subtest ":skip", {
     is-deeply found(:skip(any(/'.md' $/, *.basename eq 'sub'))), <b.txt sub.txt z/e.txt>, ":skip can be a junction" }
 
 subtest "A :test or :skip that is a string or a list", {
-    for \(:skip<sub>), \(:skip<sub z>), \(:skip['sub']), \(:test<a.md>) -> $options {
+    for \(:skip<sub>), \(:skip<sub z>), \(:skip['sub']), \(:skip(set 'sub')), \(:test<a.md>) -> $options {
         throws-like { find-files($root, |$options).^name }, Exception, message => /basename/,
                     "$options.raku() is refused at once, with a hint" }
     is-deeply found(:test(none(/'.txt' $/, *.d))), ('a.md',), "A junction is not, though it matches no string" }

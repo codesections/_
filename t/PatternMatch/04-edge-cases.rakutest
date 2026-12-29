@@ -129,11 +129,10 @@ subtest "Wrong arguments", {
     throws-like { choose :on(1) },                X::PatternMatch::NoMatch,      'no blocks'; }
 
 subtest "Message of NoMatch", {
-    plan 5;
+    plan 4;
     try choose :on((1, 2).map: * + 1), -> $a { };
     like $!.message, /'\(2, 3)'/,      'shows how a Seq was taken apart';
     is-deeply $!.capture, \(2, 3),     'has the arguments themselves';
     try choose :on(418), -> 400 { }, -> 404 { };
     like $!.message, /418/,            'names the topic';
-    like $!.message, /400 .* 404/,     'names the branches';
-    like $!.message, /'you can do so'/, 'has its spaces'; }
+    like $!.message, /400 .* 404/,     'names the branches'; }

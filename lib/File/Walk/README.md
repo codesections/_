@@ -43,8 +43,7 @@ say find-files('notes', :skip(*.basename eq any <.git 2026>))».basename; # OUTP
 Two mistakes are **not** caught:
 
   * A junction of strings, such as `:skip(any <.git target>)`, is compared with the whole path too, so
-    it usually skips nothing, and a `Set` of strings never skips anything.  Take care if you're about
-    to delete what you find!
+    it usually skips nothing.  Take care if you're about to delete what you find!
   * A regex also sees the directory that you passed: `find-files('notes', :skip(/notes/))` finds
     nothing at all.  Write `:skip({ .basename ~~ /notes/ })`.
 

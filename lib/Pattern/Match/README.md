@@ -147,9 +147,9 @@ If a `where` clause or a destructuring throws an exception, that counts as not m
 
 Rakudo may optimize away a `$_` that your code never mentions – and in `for @ops { choose … }`, only
 `&choose` uses the `$_`.  It would then silently match against a `$_` from _outside_ the `for`.  To
-prevent that, importing `&choose` (a plain `use _` does so too) turns this optimization off for all
-code compiled from then on, which may make that code slightly slower.  Importing only other
-functions, as in `use _ <&dbg>`, leaves it on.
+prevent that, importing `&choose` (a plain `use _` does so too) into a file that mentions `choose`
+turns this optimization off for all code compiled from then on.  A tight loop can then take three
+times as long.
 
 This doesn't happen if you load `&choose` with `require`, with `need` and `import`, or through a
 module that re-exports it (unless that module calls `Pattern::Match::keep-topics` in its

@@ -1,11 +1,12 @@
-# &choose reads its caller's $_, but Rakudo optimizes away a $_ that the caller doesn't mention: with
-# `for 1, 2 { choose -> 1 {…}, -> 2 {…} }`, &choose would see the $_ outside the `for`.  This turns that
-# optimization off, as setting the environment variable would, for code this process compiles from now on.
-sub keep-lexicals { use nqp; nqp::bindkey(nqp::getenvhash(), 'RAKUDO_NO_LEX2LOCAL', '1') }
-sub EXPORT { keep-lexicals; Map.new }
+# Rakudo optimizes away a $_ that its block doesn't mention, but &choose needs it.  This turns that optimization off
+# for code compiled from now on, if the source being compiled mentions &choose or, in the REPL, may do so later.
+sub EXPORT {
+    use nqp; nqp::bindkey(nqp::getenvhash(), 'RAKUDO_NO_LEX2LOCAL', '1')
+                 if $*PROGRAM-NAME eq 'interactive' || ((try $*LANG.orig.Str) // 'choose').contains('choose');
+    Map.new }
 
 unit module Pattern::Match;
-our constant &keep-topics = &keep-lexicals;
+our constant &keep-topics = &EXPORT;
 
 #| Error for a shadowed pattern
 class X::PatternMatch::Unreachable is Exception is export {
@@ -23,8 +24,7 @@ class X::PatternMatch::NoMatch is Exception is export {
 
     method message { "Cannot match the arguments\n$.capture.raku.indent(4)\nbecause none of these branches match:\n"
                      ~ @.branches.map(*.signature.gist.indent(4)).join("\n")
-                     ~ "\nIf you would like to provide a default pattern, you can do so with a capture:\n"
-                     ~ '    -> | { #`[code that handles default case] }' }
+                     ~ "\nTo provide a default pattern, write a capture:\n    -> | \{ #`[code that handles default case] }" }
 }
 
 #| A block's parameters by what they take: the argument at a position, those of some names, or all others

@@ -25,9 +25,8 @@
 
   * `use _` imports the ten new functions above, which may clash with yours; to avoid that,
     import by name.
-  * `Pattern::Match`: importing `&choose`, which a plain `use _` also does, turns off a Rakudo
-    optimization, and a tight loop can then take three times as long. Importing only other
-    functions, as in `use _ <&dbg>`, leaves it on.
+  * `Pattern::Match`: importing `&choose` into a file that mentions it turns off a Rakudo optimization,
+    and a tight loop can then take three times as long.
   * `Pattern::Match`: the `.capture` of `X::PatternMatch::NoMatch` is a `Capture`, not a `Str`.
   * `Test::Doctest::Markdown`: each code block runs as its own program, so it can't use an earlier
     block's variables.

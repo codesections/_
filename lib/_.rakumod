@@ -1,22 +1,22 @@
-# The version and auth stop another author's `Text::Wrap` (or an older `_`) from being loaded instead.
+# The version and auth stop another author's `Text::Wrap` (or another `_`'s) from being loaded instead.
 # (`use`, since with `need` `use _; use Control::Retry` is an error on older Rakudos: two different &retry)
-use Self::Recursion:ver<0.0.3+>:auth<zef:codesections>;
-use Print::Dbg:ver<0.0.3+>:auth<zef:codesections>;
-use Pattern::Match:ver<0.0.3+>:auth<zef:codesections>;
-use Control::Retry:ver<0.0.3+>:auth<zef:codesections>;
-use File::Atomic:ver<0.0.3+>:auth<zef:codesections>;
-use File::Temporary:ver<0.0.3+>:auth<zef:codesections>;
-use File::Walk:ver<0.0.3+>:auth<zef:codesections>;
-use Function::Memoize:ver<0.0.3+>:auth<zef:codesections>;
-use Hash::Layers:ver<0.0.3+>:auth<zef:codesections>;
-use List::Adjacent:ver<0.0.3+>:auth<zef:codesections>;
-use Proc::Output:ver<0.0.3+>:auth<zef:codesections>;
-use Text::Align:ver<0.0.3+>:auth<zef:codesections>;
-use Text::Paragraphs:ver<0.0.3+>:auth<zef:codesections>;
-use Text::Suggest:ver<0.0.3+>:auth<zef:codesections>;
-use Text::Wrap:ver<0.0.3+>:auth<zef:codesections>;
-use Test::Fluent:ver<0.0.3+>:auth<zef:codesections>;
-use Test::Doctest::Markdown:ver<0.0.3+>:auth<zef:codesections>;
+use Self::Recursion:ver<0.0.3>:auth<zef:codesections>;
+use Print::Dbg:ver<0.0.3>:auth<zef:codesections>;
+use Pattern::Match:ver<0.0.3>:auth<zef:codesections>;
+use Control::Retry:ver<0.0.3>:auth<zef:codesections>;
+use File::Atomic:ver<0.0.3>:auth<zef:codesections>;
+use File::Temporary:ver<0.0.3>:auth<zef:codesections>;
+use File::Walk:ver<0.0.3>:auth<zef:codesections>;
+use Function::Memoize:ver<0.0.3>:auth<zef:codesections>;
+use Hash::Layers:ver<0.0.3>:auth<zef:codesections>;
+use List::Adjacent:ver<0.0.3>:auth<zef:codesections>;
+use Proc::Output:ver<0.0.3>:auth<zef:codesections>;
+use Text::Align:ver<0.0.3>:auth<zef:codesections>;
+use Text::Paragraphs:ver<0.0.3>:auth<zef:codesections>;
+use Text::Suggest:ver<0.0.3>:auth<zef:codesections>;
+use Text::Wrap:ver<0.0.3>:auth<zef:codesections>;
+use Test::Fluent:ver<0.0.3>:auth<zef:codesections>;
+use Test::Doctest::Markdown:ver<0.0.3>:auth<zef:codesections>;
 
 package EXPORT::DEFAULT {
     OUR::{"&{.name}"} := $_ for &term:<&_>, &dbg, &choose, &retry, &spurt-atomically, &with-tempdir, &find-files,

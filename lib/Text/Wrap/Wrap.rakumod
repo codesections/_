@@ -1,4 +1,4 @@
-use Text::Paragraphs:ver<0.0.3+>:auth<zef:codesections>;
+use Text::Paragraphs:ver<0.0.3>:auth<zef:codesections>;
 unit module Text::Wrap;
 
 our sub wrap-words(
