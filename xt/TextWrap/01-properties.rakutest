@@ -1,32 +1,49 @@
 use _ :Test;
+use Test;   # for `is test-assertion`, which reports a failure at the line of the call
 use _ <&wrap-words>;
-plan 1;
+plan 2;
 
-# Properties of the results for random texts.  To repeat a failure, set LOWBAR_SEED to the number that it names.
+# To repeat a failure, set LOWBAR_SEED to the number that it names.
 my $seed = +(%*ENV<LOWBAR_SEED> // (^10⁹).pick);
 srand $seed;
 
-my @modes = <keep-paragraphs keep-newlines reflow-all>;
 my @words = <a bb ccc dddd eeeeeeeee 日本 Ａ 🙂 - * 1. 10. 2019.>;
 my @space = |(' ' xx 6), '  ', "\t", |("\n" xx 3), "\n\n", "\n  ", "\n \n    ", "\r\n";
 
-subtest "Random texts (LOWBAR_SEED=$seed)", {
-    my @runs = (^400).map: {
-        my $text    = ' ' x (^5).pick ~ [~] (@words.pick ~ @space.pick for ^(1..15).pick);
-        my $prefix  = ('', '# ', '    ').pick;
-        my %options = :length((1..25).pick), :$prefix;
-        |@modes.map: -> $mode {
-            my @lines = wrap-words($text, |%options, |($mode => True)).lines».trim-trailing;
-            %(:$text, :$mode, :%options, :@lines,
-              :unprefixed(@lines.map({ .starts-with($prefix) ?? .substr($prefix.chars) !! $_ }).List)) }}
+#| The columns that a text of these @words fills
+sub width($_) { .chars + .comb(/<[日 本 Ａ 🙂]>/) }
 
-    #| The columns that a text of these @words fills
-    sub width($_) { .chars + .comb(/<[日 本 Ａ 🙂]>/) }
+subtest "Random words with single spaces (LOWBAR_SEED=$seed)", {
+    #| The lines that a simple loop gives
+    sub greedy($text, :$length) {
+        my @lines;
+        for $text.words { if @lines && width("@lines.tail() $_") ≤ $length { @lines.tail ~= " $_" }
+                          else                                             { @lines.push: $_ }}
+        @lines.join("\n") }
 
-    #| All words are still there, in the same order
-    { @runs.grep({ .<unprefixed>.join("\n").words ne .<text>.words }).head(2) }.is.eqv: ();
-    #| Only a line with a single word is longer than :length
-    { @runs.grep(-> % (:@lines, :@unprefixed, :%options, *%) {
-          (@lines Z @unprefixed).first(-> ($line, $text) {
-              width($line) > %options<length> && $text.words > 1 }) }).head(2) }.is.eqv: ();
+    test-all (^200).map({ \(@words.roll(12).join(' '), :length((1..30).pick)) }),
+        "fills each line with as many words as fit", got => { wrap-words(|$_) }, expected => { greedy(|$_) };
 }
+
+subtest "Random texts (LOWBAR_SEED=$seed)", {
+    my @calls = (^250).map: {
+        my $text = ' ' x (^5).pick ~ [~] (@words.pick ~ @space.pick for ^(1..15).pick);
+        my %options = :length((1..25).pick), :prefix(('', '# ', '    ').pick);
+        |<keep-paragraphs keep-newlines reflow-all>.map({ \($text, |%options, |($_ => True)) }) };
+
+    sub lines-without-prefix($call) { wrap-words(|$call).lines.map(*.subst: /^ "$call<prefix>"/) }
+
+    test-all @calls, "keeps all words in their order",
+        got => { lines-without-prefix($_).join("\n").words.List }, expected => { .[0].words.List };
+    test-all @calls, "gives no line of several words that is longer than :length",
+        got => -> $call { lines-without-prefix($call).grep({
+            .words > 1 && width($call<prefix> ~ .trim-trailing) > $call<length> }).List }, expected => { () };
+    test-all @calls, "gives no line without the :prefix, except blank ones",
+        got => -> $call { wrap-words(|$call).lines.grep({ .trim && !.starts-with($call<prefix>) }).List },
+        expected => { () };
+}
+
+#| Tests one call: the first for which wrap-words doesn't do what the property says, if there is any
+sub test-all(@calls, $property, :&got, :&expected) is test-assertion {
+    my $call = @calls.first({ (try got($_)) !eqv expected($_) }) // @calls.head;
+    { got($call) }.is.described("wrap-words $property: wrap-words{$call.raku.substr(1)}").eqv(expected($call)) }

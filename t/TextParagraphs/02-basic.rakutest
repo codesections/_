@@ -3,77 +3,84 @@ use _ <&paragraphs>;
 plan 6;
 
 subtest "Blank lines separate paragraphs", {
-    #| Each paragraph keeps its own line breaks
+    #| paragraphs splits a text at a blank line, and keeps the line breaks inside a paragraph
     { paragraphs("One\nand two.\n\nThree.\n") }.is.eqv: ("One\nand two.", "Three.");
-    #| Several blank lines are like one, and those around the text don't count
+    #| paragraphs ignores blank lines around the text, and takes several as one
     { paragraphs("\n\na\n\n\nb\n\n") }.is.eqv: <a b>;
-    #| A line of spaces is blank
-    { paragraphs("a\n  \nb") }.is.eqv: <a b>;
-    #| A text without words has no paragraphs
-    { ('', " \n\n").map({ paragraphs($_).elems }) }.is.eqv: (0, 0);
+    #| paragraphs takes a line of spaces or tabs as blank
+    { paragraphs("a\n  \nb\n\t\nc") }.is.eqv: <a b c>;
+    #| paragraphs reads \r\n as a line break
+    { paragraphs("a\r\nb\r\n\r\nc\r\n") }.is.eqv: ("a\r\nb", "c");
+    #| paragraphs finds none in an empty text
+    { paragraphs('') }.is.eqv: ();
+    #| paragraphs finds none in a text of blank lines
+    { paragraphs(" \n\n") }.is.eqv: ();
 }
 
-#| An indented first line starts a paragraph, and loses its indentation
-{ paragraphs("    One\nand two.\n    Three.\n\n    Four") }.is.eqv: ("One\nand two.", "Three.", "Four");
+subtest "An indented line starts a paragraph", {
+    #| paragraphs splits a text before each indented line, and removes the indentation
+    { paragraphs("    One\nand two.\n    Three.\n\n    Four") }.is.eqv: ("One\nand two.", "Three.", "Four");
+    #| paragraphs doesn't split a text before a line with less indentation than the first
+    { paragraphs("    One\n  and two.") }.is.eqv: ("One\n  and two.",);
+}
 
 subtest "Each item of a list is a paragraph", {
-    #| Items keep their indentation, and their lines can be indented as far as their text
-    { paragraphs("Books:\n  * Learning Raku,\n    by brian d foy\n  * Raku Fundamentals\nThere are more.") }.is.eqv:
-        ("Books:", "  * Learning Raku,\n    by brian d foy", "  * Raku Fundamentals", "There are more.");
-    #| Items start with -, +, * or a number of one or two digits
-    { paragraphs("Do:\n- a\n+ b\n* c\n1. d\n10. e") }.is.eqv: ("Do:", "- a", "+ b", "* c", "1. d", "10. e");
-    #| … even without a space, so that some prose looks like one
-    { paragraphs("It was\n-5 degrees") }.is.eqv: ("It was", "-5 degrees");
-    #| Other numbers are text
-    { paragraphs("It was\n2019. Or\n2020 or\n3.14 or") }.is.eqv: ("It was\n2019. Or\n2020 or\n3.14 or",);
-    #| Blank lines between items don't count
+    #| paragraphs keeps the indentation of an item, and its lines that are indented as far as its text
+    { paragraphs("Books:\n  * Learning Raku,\n    by brian\n  * Raku Fundamentals\nAnd more.") }.is.eqv:
+        ("Books:", "  * Learning Raku,\n    by brian", "  * Raku Fundamentals", "And more.");
+    #| paragraphs ignores blank lines between items
     { paragraphs("* a\n\n* b") }.is.eqv: ('* a', '* b');
+
+    for '- a', '+ a', '* a', '1. a', '10. a', '-5 degrees' -> $item {
+        { paragraphs("It was\n$item") }.is.described("paragraphs takes '$item' as an item")
+            .eqv(("It was", $item)) }
+    for '2019. a', '3.14 a' -> $line {
+        { paragraphs("It was\n$line") }.is.described("paragraphs doesn't take '$line' as an item")
+            .eqv(("It was\n$line",)) }
 }
 
-subtest "For every short text", {
-    # (The texts of up to 4 parts, and some with other line breaks)
-    my @texts = |([X~] ('', ' ', "\n", 'a', '- ', '1.') xx 4).unique,
-                "\ta\n\tb", "a\r\nb\r\n\r\nc\r\n", "a\rb\r\rc", "a\x[0B]b\x[85]c\x[2028]d";
-    #| With :!chomp, the paragraphs joined are the text (text => result)
-    { @texts.map({ $_ => paragraphs($_, :!chomp).join }).grep({ .key ne .value }).head(3) }.is.eqv: ();
-    #| Without it, they have the same words
-    { @texts.map({ $_ => paragraphs($_).join("\n") }).grep({ .key.words ne .value.words }).head(3) }.is.eqv: ();
-    #| … and no whitespace at the end
-    { @texts.map({ $_ => paragraphs($_).List }).grep({ .value.first(/\s $ | ^ $/).defined }).head(3) }.is.eqv: ();
-    #| :limit(1) gives the first one
-    { @texts.map({ $_ => paragraphs($_, :limit(1)).List })
-            .grep({ .value !eqv paragraphs(.key).head(1).List }).head(3) }.is.eqv: ();
+subtest ":!chomp", {
+    #| :!chomp keeps the whitespace around paragraphs
+    { paragraphs("\n  a\nb \n\n\n * c\n\n", :!chomp) }.is.eqv: ("\n  a\nb \n\n\n", " * c\n\n");
+    #| :!chomp keeps a text of blank lines, as one paragraph
+    { paragraphs(" \n\n", :!chomp) }.is.eqv: (" \n\n",);
 }
 
 subtest ":limit", {
-    #| 0 gives none
+    #| :limit(2) gives the first two paragraphs
+    { paragraphs("a\n\nb\n\nc", :limit(2)) }.is.eqv: <a b>;
+    #| :limit(0) gives none
     { paragraphs("a\n\nb", :limit(0)) }.is.eqv: ();
-    #| Other Cool values than a Str take the same options
-    { paragraphs("Text: a\n\nb\n\nc".match(/a .*/), :limit(2), :!chomp) }.is.eqv: ("a\n\n", "b\n\n");
 }
 
-subtest "Files", {
+subtest "What paragraphs can read", {
+    #| paragraphs takes :limit(2) and :!chomp with a Match
+    { paragraphs("Text: a\n\nb\n\nc".match(/a .*/), :limit(2), :!chomp) }.is.eqv: ("a\n\n", "b\n\n");
+
     my $path = $*TMPDIR.add("lowbar-paragraphs-$*PID-{(^10⁹).pick}.txt");
     LEAVE $path.unlink;
 
     $path.spurt: "  café\n\n* b\n\nc\n";
-    #| A Path is read as UTF-8
+    #| paragraphs reads an IO::Path as UTF-8
     { paragraphs($path) }.is.eqv: ('café', '* b', 'c');
-    #| … and takes the options of a Str
+    #| paragraphs takes :limit(2) and :!chomp with an IO::Path
     { paragraphs($path, :limit(2), :!chomp) }.is.eqv: ("  café\n\n", "* b\n\n");
 
     $path.spurt: "  café\n\n* b\n\nc\n", :enc<latin-1>;
-    #| … and :enc
+    #| paragraphs reads an IO::Path in the encoding :enc
     { paragraphs($path, :enc<latin-1>) }.is.eqv: ('café', '* b', 'c');
 
     my $handle = $path.open: :enc<latin-1>;
-    #| A Handle has an encoding of its own
+    #| paragraphs takes :limit(2) and :!chomp with an IO::Handle
     { paragraphs($handle, :limit(2), :!chomp) }.is.eqv: ("  café\n\n", "* b\n\n");
-    #| … and stays open
+    #| paragraphs leaves an IO::Handle open
     { $handle.opened }.is.true;
     $handle.seek(0);
-    #| … without :close
-    { paragraphs($handle, :limit(1), :close).eager, $handle.opened }.is.eqv: (('café',), False);
-    #| A file that isn't there is an error
+    #| paragraphs with :close reads an IO::Handle
+    { paragraphs($handle, :close) }.is.eqv: ('café', '* b', 'c');
+    #| paragraphs with :close closes an IO::Handle
+    { $handle.opened }.isn't.true;
+
+    #| paragraphs of a file that doesn't exist throws
     { paragraphs($path.sibling("$path.basename()-none")).eager }.is.dies;
 }

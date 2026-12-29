@@ -1,25 +1,34 @@
 use _ :Test;
+use Test;   # for `is test-assertion`, which reports a failure at the line of the call
 use _ <&did-you-mean>;
-plan 1;
+plan 2;
 
-# Compares random words with a simple model.  To repeat a failure, set LOWBAR_SEED to the number that it names.
+# To repeat a failure, set LOWBAR_SEED to the number that it names.
 my $seed = +(%*ENV<LOWBAR_SEED> // (^10⁹).pick);
 srand $seed;
 
-#| The distance by its definition, without a table: slow, but obvious
-sub distance(@a, @b) {
-    return @a + @b unless @a && @b;
-    min distance(@a.skip.List, @b) + 1,                                # delete
-        distance(@a, @b.skip.List) + 1,                                # insert
-        distance(@a.skip.List, @b.skip.List) + (@a[0] ne @b[0]),       # replace
-        |(distance(@a.skip(2).List, @b.skip(2).List) + 1               # swap
-            if @a > 1 && @b > 1 && @a[0] eq @b[1] && @a[1] eq @b[0]) }
+subtest "All words of up to 3 letters", {
+    my @words = ([X~] ('', 'a', 'b') xx 3).unique;
+    test-distances @words X @words }
 
 subtest "Random words (LOWBAR_SEED=$seed)", {
-    my @pairs = (^200).map: { (<a b c>.roll((0..5).pick).join xx 2).List };
-    #| A candidate is suggested from its distance on, and not below (word, candidate, distance)
-    { @pairs.map(-> ($word, $candidate) { $word, $candidate, distance($word.comb.List, $candidate.comb.List) })
-            .grep(-> ($word, $candidate, $distance) {
-                did-you-mean($word, [$candidate], :max-distance($distance)) ≠ 1
-                || did-you-mean($word, [$candidate], :max-distance($distance - 1)) ≠ 0 }).head(3) }.is.eqv: ();
-}
+    test-distances (^200).map: { (<a b c>.roll((0..5).pick).join xx 2).List } }
+
+#| Tests one pair of words: the first for which did-you-mean and the model differ, if there is any
+sub test-distances(@pairs) is test-assertion {
+    my ($word, $candidate) = |(@pairs.first({ (try suggested-from(|$_)) !eqv distance(|$_) }) // @pairs.head);
+    { suggested-from($word, $candidate) }.is
+        .described("the smallest :max-distance with which did-you-mean('$word', ['$candidate']) suggests it")
+        .eqv(distance($word, $candidate)) }
+
+sub suggested-from($word, $candidate) {
+    (0..9).first: { did-you-mean($word, [$candidate], :max-distance($_)) } }
+
+#| The number of edits by its definition, without a table: slow, but obvious
+sub distance($a, $b) {
+    return $a.chars + $b.chars unless $a && $b;
+    min distance($a.substr(1), $b) + 1,                                              # delete
+        distance($a, $b.substr(1)) + 1,                                              # insert
+        distance($a.substr(1), $b.substr(1)) + ($a.substr(0, 1) ne $b.substr(0, 1)), # replace
+        |(distance($a.substr(2), $b.substr(2)) + 1                                   # swap
+            if $a.chars > 1 && $a.substr(0, 2) eq $b.substr(0, 2).flip) }

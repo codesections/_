@@ -2,15 +2,15 @@ use _ :Test;
 use _ <&wrap-words>;
 plan 3;
 
-#| How much longer a text takes than one of words with the same length (which a slow machine doesn't change)
+#| How many times longer a text takes than one of words with the same length (so a slow machine doesn't matter)
 sub slowness($text, *%mode) {
     sub seconds($text) { min (^5).map: { my $start = now; wrap-words($text, |%mode); now - $start } }
-    seconds($text) / seconds(('word ' x $text.chars div 5)) }
+    seconds($text) / seconds('word ' x $text.chars div 5) }
 
 # (Each of these once took most of a minute, some thousand times as long as the words)
-#| Many spaces inside a line aren't slow
+#| wrap-words takes less than 10 times as long for 4000 spaces inside a line as for words
 { slowness("Name{' ' x 4000}Value") }.is.cmp: '<', 10;
-#| … nor are many blank lines
+#| wrap-words with :reflow-all takes less than 10 times as long for 4000 blank lines as for words
 { slowness("a{"\n" x 4000}b", :reflow-all) }.is.cmp: '<', 10;
-#| … nor many spaces at the end
+#| wrap-words takes less than 10 times as long for 4000 spaces at the end as for words
 { slowness("a{' ' x 4000}\n") }.is.cmp: '<', 10;
