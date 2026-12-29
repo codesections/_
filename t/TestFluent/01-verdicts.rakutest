@@ -222,7 +222,7 @@ sub printed-by(Str $program, :$die-on-fail = '') {
 my $printed = printed-by $setup ~ @cases.map({
     "say '=='; \{ $_<code>; CATCH \{ default \{ say 'dies'; say .message }}; Nil };\n" }).join;
 my @printed = $printed.split(/^^ '==' \n/).skip;
-plan @cases + 6;
+plan @cases + 7;
 
 is +@printed, +@cases, 'the child runs all the code of the table' or diag $printed.lines.tail(10).join("\n");
 for @cases Z @printed -> ((:$expected, :$code, :$behaviour, :$line), $printed) {
@@ -246,4 +246,4 @@ for 'throws-here' => 'it threw', 'fails-here' => 'it failed' -> (:key($sub), :va
 like printed-by('use _ :Test; { die "it threw" }.is.eq(5)', :die-on-fail(1)), /'it threw'/,
     'the exception is shown also when RAKU_TEST_DIE_ON_FAIL ends the program at that test';
 
-eval-lives-ok 'use _ :Test; use Test; plan *', '`use Test` can come after `use _ :Test`';
+eval-lives-ok 'use _ :Test; use Test; &plan', '`use Test` can come after `use _ :Test`';
