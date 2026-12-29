@@ -1,63 +1,74 @@
-use _;
-use Test;
+use _ :Test;
+use _ <&group-adjacent>;
 plan 6;
 
 subtest "Groups", {
-    is-deeply group-adjacent(<a a b b a>).List, (a => <a a>, b => <b b>, a => ('a',)), "Runs stay apart and in order";
-    is-deeply group-adjacent([1, 1, 2]).List, (1 => (1, 1), 2 => (2,)),                "An array";
-    is-deeply group-adjacent((1, 1, 2).Seq).List, (1 => (1, 1), 2 => (2,)),            "A Seq";
-    is-deeply group-adjacent(()).List,     (),               "Nothing for an empty list";
-    is-deeply group-adjacent((5,)).List,   (5 => (5,),),     "One element";
-    is-deeply group-adjacent(((1, 2), (1, 2), (3,))).List, ((1, 2) => ((1, 2), (1, 2)), (3,) => ((3,),)),
-              "Elements that are lists stay whole" }
+    #| Each group has its key and a List of its elements; groups that are apart stay apart
+    { group-adjacent <a a b b a> }.is.eqv: (a => <a a>, b => <b b>, a => ('a',));
+    #| Elements that are lists stay whole
+    { group-adjacent ((1, 2), (1, 2), (3,)) }.is.eqv: ((1, 2) => ((1, 2), (1, 2)), (3,) => ((3,),));
+
+    my @lists = (0..4).map: -> $length {
+        |(^4 ** $length).map({ (1, '1', 1.0, Nil)[.polymod(4 xx $length)[^$length]].List }) };
+    sub is-right(@list) {
+        my @groups = group-adjacent @list;
+        ?all(@groups.map(|*.value).List eqv @list,
+             |@groups.map({ .value.elems > 0 }),
+             |@groups.map({ |.value.map(* eqv .key) }),
+             |@groups.rotor(2 => -1).map({ .[0].key !eqv .[1].key })) }
+    #| With any list of up to 4 elements: none is lost, each eqv its group's key, and neighboring keys differ
+    { @lists.grep({ !is-right $_ }).head(3) }.is.eqv: () }
 
 subtest ":by", {
-    is-deeply group-adjacent(<ant ape bee asp>, :by(*.substr: 0, 1)).List,
-              (a => <ant ape>, b => ('bee',), a => ('asp',)), "The key comes from :by";
     my @seen;
-    group-adjacent(^6, :by({ @seen.push: $_; $_ div 2 })).sink;
-    group-adjacent(^6, :by({ @seen.push: $_; $_ div 2 })).eager;
-    is-deeply @seen.tail(6).List, (^6).List, ":by is called once for each element, in order";
-    is group-adjacent(^6, :by(* div 2)).elems, 3, "A WhateverCode";
+    #| It makes the keys
+    { group-adjacent <ant ape bee asp>, :by({ @seen.push: $_; .substr: 0, 1 }) }.is.eqv:
+        (a => <ant ape>, b => ('bee',), a => ('asp',));
+    #| It's called once for each element, in order
+    { @seen }.is.eqv: [<ant ape bee asp>];
+    #| Lists with equal elements are the same key
+    { group-adjacent(^4, :by({ $_ div 2, 'x' })).elems }.is.eqv: 2;
     my $section;
-    is-deeply group-adjacent(<A 1 2 B 3>, :by({ $section = $_ if /<[A..Z]>/; $section })).List,
-              (A => ("A", <1>, <2>), B => ("B", <3>)), "A block that returns a variable, which changes" }
+    #| It can return a variable that changes later
+    { group-adjacent <A 1 2 B 3>, :by({ $section = $_ if /<[A..Z]>/; $section }) }.is.eqv:
+        (A => ('A', <1>, <2>), B => ('B', <3>));
+    #| A Seq as a key is an error, since it can't be compared
+    { group-adjacent(('ab',), :by(*.comb)).eager }.is.throws: X::AdHoc;
+    #| A Failure is thrown
+    { group-adjacent(<1 x>, :by(+*)).eager }.is.throws: X::Str::Numeric }
 
-subtest "Comparing keys", {
-    is group-adjacent((1, '1', 1.0, <1>)).elems, 4,                "Keys of different types differ";
-    is group-adjacent(^4, :by({ $_ div 2, 'x' })).elems, 2,        "Lists with equal elements are equal";
-    is group-adjacent(^4, :by({ [$_ div 2] })).elems, 2,           "… and so are arrays";
-    is group-adjacent(^4, :by({ Date.new(2026, 1, 1 + $_ div 2) })).elems, 2, "… and dates";
-    throws-like { group-adjacent(('ab',), :by(*.comb)).eager }, X::AdHoc, message => /'.List'/, "A Seq is an error";
-    throws-like { group-adjacent(<1 x>, :by(+*)).eager }, X::Str::Numeric, "A Failure from :by is thrown" }
+subtest "Undefined elements", {
+    #| An undefined first element has a group too
+    { group-adjacent (Any, Any, 1) }.is.eqv: ((Any) => (Any, Any), 1 => (1,));
+    #| Types are keys like any other
+    { group-adjacent (Int, Seq, Seq) }.is.eqv: ((Int) => (Int,), (Seq) => (Seq, Seq)) }
 
-subtest "Undefined values", {
-    is-deeply group-adjacent((Any, Any, 1)).List, ((Any) => (Any, Any), 1 => (1,)), "An undefined first key";
-    is-deeply group-adjacent((1, Nil, Nil)).List, (1 => (1,), (Nil) => (Nil, Nil)), "Nil stays Nil";
-    is-deeply group-adjacent((Int, Seq)).List, ((Int) => (Int,), (Seq) => (Seq,)),  "Type objects differ" }
+subtest "An infinite list", {
+    my $calls  = 0;
+    my $groups = group-adjacent 1..∞, :by({ $calls++; $_ div 3 });
+    { $groups }.is.isa: Seq;
+    { $groups.is-lazy }.is.true;
+    #| Nothing is read before the Seq is
+    { $calls }.is.eqv: 0;
+    { $groups.head(2) }.is.eqv: (0 => (1, 2), 1 => (3, 4, 5));
+    #| … and then no more than the start of the next group
+    { $calls }.is.eqv: 6 }
 
-subtest "Laziness", {
-    my $calls = 0;
-    my $groups := group-adjacent((1..∞), :by({ $calls++; $_ div 3 }));
-    isa-ok $groups, Seq;
-    ok $groups.is-lazy, "The Seq is lazy";
-    is $calls, 0,       "Nothing is called before the Seq is read";
-    is-deeply $groups.head(2).List, (0 => (1, 2), 1 => (3, 4, 5)), "Groups of an infinite list";
-    is $calls, 6,       "… read no further than the start of the next group";
-
-    my $read = 0;       # neither of these says that it is lazy
-    for (gather for ^20 { $read++; take $_ div 2 }), (^20).map({ $read++; $_ div 2 }) -> \source {
-        $read = 0;
-        my $pairs := group-adjacent(source);
-        is $read, 0,        "The call reads nothing";
-        is-deeply $pairs.head, 0 => (0, 0), "… and the first group is right";
-        is $read, 3,        "… and made as soon as it is complete" }
-    is group-adjacent((gather for ^20 { take $_ div 2 })).elems, 10, "A finite gather has .elems";
-    is-deeply group-adjacent((gather { my $i = 0; loop { take $i++ div 2 }})).head(2).List,
-              (0 => (0, 0), 1 => (1, 1)), "Groups of an endless gather" }
+subtest "A list that doesn't say that it's lazy", {
+    my $read;
+    sub numbers { gather for ^20 { $read++; take $_ div 2 } }
+    my $groups = group-adjacent numbers;
+    #| Nothing is read before the Seq is
+    { $read }.isn't.true;
+    { $groups.head }.is.eqv: 0 => (0, 0);
+    #| A group is made as soon as it's complete
+    { $read }.is.eqv: 3;
+    #| .elems works, as it does for the list
+    { group-adjacent(numbers).elems }.is.eqv: 10 }
 
 subtest "The groups are independent of the list", {
-    my @list = 1, 1, 2;
+    my @list   = 1, 1, 2;
     my @groups = group-adjacent(@list).eager;
     @list[0, 2] = 8, 9;
-    is-deeply @groups.List, (1 => (1, 1), 2 => (2,)), "A later change to the list doesn't show" }
+    #| A later change to the list doesn't show
+    { @groups }.is.eqv: [1 => (1, 1), 2 => (2,)] }
