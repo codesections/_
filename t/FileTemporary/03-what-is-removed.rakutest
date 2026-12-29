@@ -1,6 +1,6 @@
 use _ <&with-tempdir>;
 use _ :Test;
-plan 8;
+plan 9;
 
 # What is removed and what is not: t/FileTemporary/02-basic has when a directory is made and removed
 
@@ -22,6 +22,14 @@ sub precious(Str $name) {
 sub state-of(IO::Path $dir) {
     my ($file, $inner) = <file sub/file>.map({ $dir.add($_) });
     (try $file.slurp), (try $inner.slurp), (try ~$dir.mode), (try ~$file.mode), $dir.l }
+
+subtest “Hidden files”, {
+    my $dir;
+    #| A directory that holds files and directories whose names begin with a dot can be removed
+    { with-tempdir { $dir = $_; .add(‘.git’).mkdir; $dir.add($_).spurt(‘x’) for <.hidden .git/config> },
+                   :in($world) }.is.lives;
+    #| … and is removed
+    { $dir.e }.isn't.true }
 
 subtest “Links are removed and not followed”, {
     my $precious = precious ‘linked-to’;

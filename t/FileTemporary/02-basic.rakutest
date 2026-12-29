@@ -34,12 +34,16 @@ subtest “The directory”, {
     { $dir.basename }.is.like(/^ ‘tmp-’ ./);
     #| It is removed with its contents when the block ends
     { $dir.e }.isn't.true;
+    #| The block runs in the caller's current directory, not in the new one
+    { with-tempdir { ~$*CWD } }.is(~$*CWD);
 
     my $other = with-tempdir { $_ }, :prefix<my.test_>, :in($world);
     #| :prefix begins the name
     { $other.basename }.is.like(/^ ‘my.test_’ ./);
     #| :in says where it is made
-    { $other.parent }.is($world);
+    { $other.parent.resolve }.is($world.resolve);
+    #| :prefix can be empty
+    { with-tempdir { .d }, :prefix(‘’), :in($world) }.is.lives;
     #| Every call gets a name of its own
     { (with-tempdir({ .basename }, :in($world)) xx 20).unique.elems }.is(20) }
 
@@ -48,7 +52,9 @@ subtest “What the block returns”, {
     #| Nil comes back as Nil, since no variable has held it
     { with-tempdir { Nil } }.is.eqv(Nil);
     #| A Failure is returned and not thrown
-    { with-tempdir { soft() } }.is.fails(X::AdHoc) }
+    { with-tempdir { soft() } }.is.fails(X::AdHoc);
+    #| `take` in the block reaches a `gather` around the call, and the block goes on
+    { eager gather with-tempdir { take 1; take 2 } }.is.eqv((1, 2)) }
 
 subtest “After an exception”, {
     my ($dir, $line, $there-at-leave);
