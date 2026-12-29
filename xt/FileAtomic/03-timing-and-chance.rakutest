@@ -61,7 +61,9 @@ subtest-in-dir “A program that is killed while it writes”, -> $dir {
     { @whole.grep(?*).elems }.is(6) }
 
 subtest-in-dir “Several files at once”, -> $dir {
-    await (^8).map: -> $n { start { spurt-atomically $dir.add(“file-$n”), “contents $_ of $n” for ^25 } };
+    #| 8 threads can each replace a file of their own at once
+    { await (^8).map: -> $n {
+          start { spurt-atomically $dir.add(“file-$n”), “contents $_ of $n” for ^25 }}}.is.lives;
     #| When 8 threads have each replaced a file of their own 25 times, each file holds its last contents
     { $dir.dir.sort.map({ .basename => .slurp }) }.is.eqv((^8).map({ “file-$_” => “contents 24 of $_” }).List) }
 

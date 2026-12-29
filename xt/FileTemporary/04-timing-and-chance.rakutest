@@ -22,7 +22,10 @@ subtest “The same seed gives the directory the same name”, {
     { (next-name() xx 5).unique.elems }.is(1) }
 
 subtest “Several at once”, {
-    my @dirs = await (^8).map: { start with-tempdir { .add(‘file’).spurt(‘x’); sleep .05; $_ }, :in($world) };
+    my @dirs;
+    #| 8 threads can call with-tempdir at once
+    { @dirs = await (^8).map: { start with-tempdir { .add(‘file’).spurt(‘x’); sleep .05; $_ },
+                                                   :in($world) }}.is.lives;
     #| 8 threads that call with-tempdir at once get 8 different directories
     { @dirs».Str.unique.elems }.is(8);
     #| with-tempdir leaves none of the directories behind that 8 threads used at once
