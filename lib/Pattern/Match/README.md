@@ -153,4 +153,6 @@ times as long.
 
 This doesn't happen if you load `&choose` with `require`, with `need` and `import`, or through a
 module that re-exports it (unless that module calls `Pattern::Match::keep-topics` in its
-`sub EXPORT`).  In those cases, pass the topic yourself, with `:on($_)`.
+`sub EXPORT`).  In those cases, pass the topic yourself, with `:on($_)`.  Before Rakudo 2026.09, you
+also have to do that if the blocks aren't written in place, as in `choose :on($_), |@blocks`; if you
+forget, `&choose` throws.

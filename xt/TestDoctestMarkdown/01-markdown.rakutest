@@ -11,6 +11,7 @@ my @documents =
     ‘never closed’                     => 'ok' => “```raku\nsay 1”,
     ‘with the line ends of Windows’    => 'ok' => “```raku\r\nsay 1\r\n```\r\n”,
     ‘after a fence that is not closed’ => 'ok' => “```text\nfoo\n\n```raku\nsay 1\n```\n”,
+    ‘after code in a line that begins with it’ => 'ok' => “```raku say 1``` is inline\n\nText.\n\n```raku\nsay 1\n```\n”,
     ‘in a list’                        => 'ok' => “- item\n\n  ```raku\n  say 1\n  ```\n”,
     ‘on the marker of a list’          => 'ok' => “- ```raku\n  say 1\n  ```\n”,
     ‘on a number of a list’            => 'ok' => “1. ```raku\n   say 1\n   ```\n”,

@@ -2,7 +2,7 @@ use _ <&choose>, :Test;
 
 # Rakudo may optimize away a $_ that the code doesn't mention, and &choose would then match an outer one.
 # So no case here mentions $_, and the $_ around each of them has another value.
-plan 2;
+plan 3;
 
 $_ = 'outer';
 my %got;
@@ -19,6 +19,10 @@ given 404                 { %got<own-topic> = own-topic }
 
 #| Finds the topic of the code that calls it
 {; %got }.is.eqv: %(<for given with map modifier nested param own-topic>.map(* => 'found'));
+
+my @branches = -> 404 { 'found' }, -> | { 'other' };
+#| … or, where it can't (branches from elsewhere, before Rakudo 2026.09), throws rather than match another value
+{ my $got; try for 404 { $got = choose |@branches }; $got // 'threw' }.isn't('other');
 
 # In a program of its own, since the `use` above has already changed how this one compiles
 my $program = q:to/§end/;

@@ -8,7 +8,6 @@ sub EXPORT {
 unit module Pattern::Match;
 our constant &keep-topics = &EXPORT;
 
-#| Error for a shadowed pattern
 class X::PatternMatch::Unreachable is Exception is export {
     has Signature $.shadowed is required;
     has Signature $.prior    is required;
@@ -59,6 +58,7 @@ sub accepts($_, $cur) {
 #| Run the first of the provided blocks with a signature that matches $on
 our sub choose(Mu :$on is raw = CALLER::CALLER::LEXICAL::<$_>, *@fns) is export {
     die X::TypeCheck.new: :operation<&choose> :got($_) :expected(Block) for @fns.grep: * !~~ Block;
+    die 'choose cannot see $_ here: pass it with :on($_)' if $on =:= Rakudo::Internals::LoweredAwayLexical;   # before 2026.09
     return $on.THREAD({ choose :on($_), |@fns }) if $on ~~ Junction;
     with @fns.map({ ($_, .&by-argument) }).combinations(2).first({ .so && shadows |$_ }) -> ((&prior, %), (&later, %)) {
         die X::PatternMatch::Unreachable.new: :shadowed(&later.signature) :prior(&prior.signature) }

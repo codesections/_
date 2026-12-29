@@ -9,7 +9,7 @@ my grammar Markdown {
     token other   { <open> \N* \n {} [<!mark($<open>)> \N* \n]* <.close($<open>)> }
     token stray   { <.margin> ‘<!--’ \h* ‘doctest’ » \N* \n }                           # not part of an example
     token comment { <.margin> ‘<!--’ \h* ‘doctest’ » $<config>=[[<!before ‘-->’ \h* \n> .]*] ‘-->’ \h* \n }
-    token open    { <margin> $<fence>=[‘`’ ** 3..* <!before \N* ‘`’> || ‘~’ ** 3..*] }
+    token open    { <margin> $<fence>=[‘`’ ** 3..* <!before <-[`\n]>* ‘`’> || ‘~’ ** 3..*] }
     token margin  { [\h || ‘>’ || <[-+*]> \h || \d+ <[.)]> \h]* }                       # of lists and quotations
     token close($open) { <.mark($open)> \h* \n }
     token mark($open) { $<in>=[<[\h>]>*] $<fence>=[‘`’+ || ‘~’+]
@@ -29,7 +29,7 @@ multi doctest(Str $markdown, :$file-name = ‘<anon>’) is test-assertion {
         CATCH { default { die “Can't test $block: {.message}” } }   # such as a misspelt option
         my $dedented = $code.subst(/^^ <[\h>]> ** {0..$open<margin>.chars}/, ‘’, :g);
         my @expected = $code.comb(/‘# OUTPUT: «’ <( <-[»]>* )> ‘»’/)».trans(‘␤’ => “\n”);
-        my $readable = @expected == $code.comb(/:i ‘#’ \h* ‘output’ \h* <[:«]>/);   # also if not quite right
+        my $readable = @expected == $code.comb(/:i ‘#’ <[|=]>? \h* ‘output’ s? \h* <[:«]>/);   # also if not quite right
         my (:$status, :$printed, :$finished) := ran($dedented, |Map.new(($comment<config> // ‘’).Str.EVAL // ()));
 
         ok $status == 0 && $finished && $readable && in-order($printed, @expected),
@@ -61,7 +61,7 @@ sub ran(Str $code, Str :$hidden = ‘’) {
     my $program = @parts».subst($version, ‘’).join(“\n”);
     my @lib     = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map({ “-I{.prefix}” });
     my $end     = “[end of block {(^10¹⁵).pick}]”;
-    my $proc    = run $*EXECUTABLE, |@lib, ‘-e’, $version ~ “\@*ARGS[0].EVAL; print '$end'”, $program,
+    my $proc    = run $*EXECUTABLE, |@lib, ‘-e’, $version ~ “\@*ARGS.shift.EVAL; print '$end'”, $program,
                       :merge, :bin;
     my $bytes   = $proc.out.slurp(:close);
     my $printed = (try $bytes.decode) // $bytes.decode(‘utf8-c8’);   # (which can split the \r\n of Windows in two)

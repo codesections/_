@@ -25,6 +25,8 @@ my @blocks =
     '… without the closing one'                 => 'not ok' => ‘say 5; # OUTPUT: «5’,
     '… without a colon'                         => 'not ok' => ‘say 5; # OUTPUT «5»’,
     '… in lower case'                           => 'not ok' => ‘say 5; # Output: «5»’,
+    '… in the plural'                           => 'not ok' => ‘say 5; # Outputs: «5»’,
+    '… as a doc comment'                        => 'not ok' => ‘say 5; #= OUTPUT: «5»’,
     '… with other spaces'                       => 'not ok' => ‘say 5; #OUTPUT  : «5»’,
 
     'an exception'                              => 'not ok' => ‘die’,
@@ -33,6 +35,7 @@ my @blocks =
     'a status other than 0 at the end'          => 'not ok' => ‘END { exit 3 }’,
     'an early exit after a passing assertion'   => 'not ok' => ‘use Test; plan 3; ok 1; exit’,
     'a MAIN, which is not called'               => 'ok'     => ‘sub MAIN($file) { say "called" } # OUTPUT: «»’,
+    'a look at @*ARGS'                          => 'ok'     => ‘say @*ARGS.elems; # OUTPUT: «0»’,
     'a class'                                   => 'ok'     => ‘class A { }’,
     'a class of the same name'                  => 'ok'     => ‘class A { }’,
     'a module that the test file finds'         => 'ok'     => ‘use _; say wrap-words("a b"); # OUTPUT: «a b»’,
