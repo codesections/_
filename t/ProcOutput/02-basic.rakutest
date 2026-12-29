@@ -70,7 +70,7 @@ subtest "STDIN without text", {
         my @echo = $*EXECUTABLE, '-e', 'print "[$*IN.slurp()]"';
         print output-of(@echo, :in('')), output-of(@echo);
         END
-    my @include = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map: { "-I{.prefix.absolute}" };
+    my @include = $*REPO.repo-chain.grep(CompUnit::Repository::Locally).map: { "-I{.path-spec}" };
     #| An empty :in is an empty STDIN; without :in, the command shares the STDIN of its caller (here, "mine")
     { in-time { output-of $*EXECUTABLE, @include, '-e', $program, :in('mine') } }.is: '[][mine]' }
 

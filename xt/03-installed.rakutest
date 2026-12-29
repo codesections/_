@@ -14,7 +14,7 @@ sub install-rival($repo, :$in, :$name, :$ver, :$auth) {
         .add('lib/Wrap.rakumod').spurt: 'unit module Text::Wrap; sub wrap-text($_) is export { $_ }';
         $repo.install: Distribution::Path.new($_) }}
 
-plan 1;
+plan 2;
 with-tempdir -> $tmp {
     my $repo = CompUnit::RepositoryRegistry.repository-for-spec("inst#{$tmp.add('repo')}", :next-repo($*REPO));
     install-rival $repo, :in($tmp), :name<Text::Wrap>, :ver<9>,       :auth<zef:rival>;
@@ -24,4 +24,11 @@ with-tempdir -> $tmp {
     #| An installed `_` loads its own Text::Wrap, not one by somebody else or of another version
     { $repo.install: $lowbar;   # (this compiles it, so it fails already if `_` loads another)
       run($*EXECUTABLE, '-e', "use _:ver<$version>; " ~ 'print wrap-words("aaa bbb ccc", :length(8))',
-          :out, :merge, :cwd($tmp), :env(|%*ENV, RAKULIB => $repo.path-spec)).out.slurp(:close) }.is("aaa bbb\nccc") }
+          :out, :merge, :cwd($tmp), :env(|%*ENV, RAKULIB => $repo.path-spec)).out.slurp(:close) }.is("aaa bbb\nccc");
+
+    # As when `zef install` runs a module's tests: only -I says where the module is, and it's no source directory
+    my $program = "use _:ver<$version> :Test; plan 1; doctest "
+                  ~ "q[```raku\nuse Text::Wrap:auth<zef:rival>; say wrap-text 'a b'; # OUTPUT: «a b»\n```\n]";
+    #| A block that doctest runs finds the modules that are installed where the test file finds them
+    { run($*EXECUTABLE, "-I$repo.path-spec()", '-e', $program, :out, :merge, :cwd($tmp)).out.slurp(:close)
+      }.is.like: /^^ 'ok 1 '/ }

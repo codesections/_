@@ -60,7 +60,7 @@ sub ran(Str $code, Str :$hidden = ‘’) {
     # EVAL cannot raise the language version, so it goes outside
     my $version = @parts.reverse.map(*.match(/^ [\s | ‘#’ \N* \n]* <( ‘use v6’ <-[;\n]>* ‘;’ )>/)).first(?*) // ‘’;
     my $program = @parts».subst($version, ‘’).join(“\n”);
-    my @lib     = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map({ “-I{.prefix}” });
+    my @lib     = $*REPO.repo-chain.grep(CompUnit::Repository::Locally).map({ “-I{.path-spec}” });
     my $end     = “[end of block {(^10¹⁵).pick}]”;
     my $proc    = run $*EXECUTABLE, |@lib, ‘-e’, $version ~ “\@*ARGS.shift.EVAL; print '$end'”, $program,
                       :merge, :bin;

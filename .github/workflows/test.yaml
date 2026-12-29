@@ -24,3 +24,7 @@ jobs:
           raku-version: ${{ matrix.raku }}
       - name: Run the tests in t/ and xt/
         run: raku t/run-all.raku --language=${{ matrix.language }}
+      # (Not the same as testing: zef runs t/ from a repository of its own, not from this directory)
+      - name: Install with zef
+        if: matrix.language == '6.d'
+        run: zef install .
