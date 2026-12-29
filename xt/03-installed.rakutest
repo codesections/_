@@ -24,5 +24,5 @@ with-tempdir -> $tmp {
 
     my $proc = run $*EXECUTABLE, '-e', "use _:ver<$version>; " ~ 'print wrap-words("aaa bbb ccc", :length(8))',
                    :out, :merge, :cwd($tmp), :env(|%*ENV, RAKULIB => $repo.path-spec);
-    #| `_` loads its own Text::Wrap, not one by somebody else or of another version
+    #| An installed `_` loads its own Text::Wrap, not one by somebody else or of another version
     { $proc.out.slurp(:close) }.is("aaa bbb\nccc") }

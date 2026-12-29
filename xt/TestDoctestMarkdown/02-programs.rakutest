@@ -1,63 +1,89 @@
 use Test;
 
-# How a block is run, and what its OUTPUT comments mean
-my @blocks =
-    'OUTPUT with other lines around it'         => 'ok'     => “say 0; say 1; # OUTPUT: «1»\nsay 2”,
-    '… with a last newline that is not printed' => 'ok'     => ‘print "a\nb" # OUTPUT: «a␤b␤»’,
-    '… that begins with an empty line'          => 'ok'     => ‘say ""; say 1; # OUTPUT: «␤1»’,
-    '… of characters that mean something in a regex' => 'ok' => ‘say q[a "$x" {1} \n @b[] .*]; # OUTPUT: «a "$x" {1} \n @b[] .*»’,
-    '… of a regex that would match'             => 'not ok' => ‘say 5; # OUTPUT: «.»’,
-    '… for the lines of Windows'                => 'ok'     => ‘print "1\r\n2\r\n3\r\n" # OUTPUT: «1␤2␤3»’,
-    '… after which `not ok` is still not a result' => 'not ok' => ‘print "1\r\nnot ok 1\r\n"; die’,
-    'the end of a line'                         => 'not ok' => ‘say 42; # OUTPUT: «2»’,
-    'two parts of one line'                     => 'not ok' => “say 13; # OUTPUT: «1»\n# OUTPUT: «3»”,
-    'one line for two OUTPUTs'                  => 'not ok' => “say 1; # OUTPUT: «1»\n# OUTPUT: «1»”,
-    'only the first of two OUTPUTs'             => 'not ok' => “say 1; # OUTPUT: «1»\nsay 2; # OUTPUT: «3»”,
-    'the right output, in another order'        => 'not ok' => “say 1; # OUTPUT: «2»\nsay 2; # OUTPUT: «1»”,
+# How a block is run, and what its OUTPUT comments mean.  A child tests one Markdown file with all these blocks.
+sub block($code, :$hidden) { (“<!-- doctest hidden => '$hidden' -->\n” if $hidden) ~ “```raku\n$code\n```\n” }
 
-    'an empty OUTPUT before a line'             => 'ok'     => “print ''; # OUTPUT: «»\nsay 1; # OUTPUT: «1»”,
-    '… where something is printed'              => 'not ok' => ‘print 5; # OUTPUT: «»’,
-    '… where an empty line is printed'          => 'not ok' => ‘say ""; # OUTPUT: «»’,
-    '… between two lines, where one is printed' => 'not ok' =>
-        “say 1; # OUTPUT: «1»\nsay 5; # OUTPUT: «»\n# OUTPUT: «»\nsay 2; # OUTPUT: «2»”,
+my @passes =
+    'that prints its OUTPUT, and other lines around it'      => block(“say 0; say 1; # OUTPUT: «1»\nsay 2”),
+    'whose OUTPUT ends in a ␤ that is not printed'           => block(‘print "a\nb" # OUTPUT: «a␤b␤»’),
+    'whose OUTPUT begins with an empty line'                 => block(‘say ""; say 1; # OUTPUT: «␤1»’),
+    'whose OUTPUT would mean something else in a regex'      =>
+        block(‘say q[a "$x" {1} \n @b[] .*]; # OUTPUT: «a "$x" {1} \n @b[] .*»’),
+    'that prints its OUTPUT with the line ends of Windows'   => block(‘print "1\r\n2\r\n3\r\n" # OUTPUT: «1␤2␤3»’),
+    'that prints nothing where OUTPUT is empty'              =>
+        block(“print ''; # OUTPUT: «»\nsay 1; # OUTPUT: «1»”),
+
+    'with a MAIN, which is not called'                       =>
+        block(‘sub MAIN($file) { say "called" } # OUTPUT: «»’),
+    'that sees an empty @*ARGS'                              => block(‘say @*ARGS.elems; # OUTPUT: «0»’),
+    'that declares a class'                                  => block(‘class A { }’),
+    'that declares the same class as the block before'       => block(‘class A { }’),
+    'that uses a module, which is found where doctest was'   =>
+        block(‘use _; say wrap-words("a b"); # OUTPUT: «a b»’),
+    'that prints bytes that are not UTF-8'                   => block(‘$*OUT.write: Blob.new(255, 10)’),
+
+    'that runs as the language version it names'             =>
+        block(“use v6.e.PREVIEW;\nsay \$*RAKU.version # OUTPUT: «v6.e»”),
+    'that runs as 6.d after a block that names 6.e'          => block(‘say $*RAKU.version # OUTPUT: «v6.d»’),
+    'whose language version stands below a comment'          =>
+        block(“# hi\nuse v6.e.PREVIEW;\nsay \$*RAKU.version # OUTPUT: «v6.e»”),
+    'whose comment mentions a language version'              =>
+        block(“# No use v6.e.PREVIEW;\nsay \$*RAKU.version # OUTPUT: «v6.d»”),
+    'that begins with long lines of #'                       =>   # (they once took forever)
+        block(“{‘#’ x 40}\n# Section\n{‘#’ x 40}\n\nsay 1”),
+    'that names a language version, and has hidden code'     =>
+        block(“use v6.e.PREVIEW;\nsay \$*RAKU.version, \$x # OUTPUT: «v6.e7»”, :hidden(‘my $x = 7;’)),
+    'whose hidden code names the language version'           =>
+        block(‘say $*RAKU.version # OUTPUT: «v6.e»’, :hidden(‘use v6.e.PREVIEW;’));
+
+my @fails =
+    'that prints more in a line before its OUTPUT'           => block(‘say 42; # OUTPUT: «2»’),
+    'whose OUTPUTs are two parts of one line'                => block(“say 13; # OUTPUT: «1»\n# OUTPUT: «3»”),
+    'that prints a line once for two OUTPUTs'                => block(“say 1; # OUTPUT: «1»\n# OUTPUT: «1»”),
+    'that prints only the first of two OUTPUTs'              =>
+        block(“say 1; # OUTPUT: «1»\nsay 2; # OUTPUT: «3»”),
+    'that prints its OUTPUTs in another order'               =>
+        block(“say 1; # OUTPUT: «2»\nsay 2; # OUTPUT: «1»”),
+    'whose OUTPUT would only match as a regex'               => block(‘say 5; # OUTPUT: «.»’),
+    'that prints something where OUTPUT is empty'            => block(‘print 5; # OUTPUT: «»’),
+    'that prints an empty line where OUTPUT is empty'        => block(‘say ""; # OUTPUT: «»’),
+    'that prints something between two lines, where OUTPUT is empty' =>
+        block(“say 1; # OUTPUT: «1»\nsay 5; # OUTPUT: «»\n# OUTPUT: «»\nsay 2; # OUTPUT: «2»”),
 
     # A near miss.  (Each has the right value, so that only its form can fail)
-    'an OUTPUT without quotes'                  => 'not ok' => ‘say 5; # OUTPUT: 5’,
-    '… without the closing one'                 => 'not ok' => ‘say 5; # OUTPUT: «5’,
-    '… without a colon'                         => 'not ok' => ‘say 5; # OUTPUT «5»’,
-    '… in lower case'                           => 'not ok' => ‘say 5; # Output: «5»’,
-    '… in the plural'                           => 'not ok' => ‘say 5; # Outputs: «5»’,
-    '… as a doc comment'                        => 'not ok' => ‘say 5; #= OUTPUT: «5»’,
-    '… with other spaces'                       => 'not ok' => ‘say 5; #OUTPUT  : «5»’,
+    'with an OUTPUT comment without quotes'                  => block(‘say 5; # OUTPUT: 5’),
+    'with an OUTPUT comment without the closing quote'       => block(‘say 5; # OUTPUT: «5’),
+    'with an OUTPUT comment without a colon'                 => block(‘say 5; # OUTPUT «5»’),
+    'with an Output comment'                                 => block(‘say 5; # Output: «5»’),
+    'with an Outputs comment'                                => block(‘say 5; # Outputs: «5»’),
+    'with an OUTPUT comment that begins with #='             => block(‘say 5; #= OUTPUT: «5»’),
+    'with an OUTPUT comment with other spaces'               => block(‘say 5; #OUTPUT  : «5»’),
 
-    'an exception'                              => 'not ok' => ‘die’,
-    'a Failure at the end'                      => 'not ok' => ‘"x".Int’,
-    'code that does not compile'                => 'not ok' => ‘say 1 +’,
-    'a status other than 0 at the end'          => 'not ok' => ‘END { exit 3 }’,
-    'an early exit after a passing assertion'   => 'not ok' => ‘use Test; plan 3; ok 1; exit’,
-    'a MAIN, which is not called'               => 'ok'     => ‘sub MAIN($file) { say "called" } # OUTPUT: «»’,
-    'a look at @*ARGS'                          => 'ok'     => ‘say @*ARGS.elems; # OUTPUT: «0»’,
-    'a class'                                   => 'ok'     => ‘class A { }’,
-    'a class of the same name'                  => 'ok'     => ‘class A { }’,
-    'a module that the test file finds'         => 'ok'     => ‘use _; say wrap-words("a b"); # OUTPUT: «a b»’,
-    'output that is not UTF-8'                  => 'ok'     => ‘$*OUT.write: Blob.new(255, 10)’,
+    'that dies'                                              => block(‘die’),
+    'that ends in a Failure'                                 => block(‘"x".Int’),
+    'that does not compile'                                  => block(‘say 1 +’),
+    'that ends with status 3'                                => block(‘END { exit 3 }’),
+    'that exits after a passing assertion, before its plan'  => block(‘use Test; plan 3; ok 1; exit’),
+    # (What a block prints after a \r\n could look like a result of the test file)
+    'that dies, and gives only one result though it prints “not ok 1”' =>
+        block(‘print "1\r\nnot ok 1\r\n"; die’);
 
-    'a language version'                        => 'ok'     => “use v6.e.PREVIEW;\nsay \$*RAKU.version # OUTPUT: «v6.e»”,
-    '… that the block before has'               => 'ok'     => ‘say $*RAKU.version # OUTPUT: «v6.d»’,
-    '… after a comment'                         => 'ok'     => “# hi\nuse v6.e.PREVIEW;\nsay \$*RAKU.version # OUTPUT: «v6.e»”,
-    '… in a comment'                            => 'ok'     => “# No use v6.e.PREVIEW;\nsay \$*RAKU.version # OUTPUT: «v6.d»”,
-    '… after long lines of #, which once took forever' => 'ok' => “{‘#’ x 40}\n# Section\n{‘#’ x 40}\n\nsay 1”,
-    '… after hidden code'                       => ‘my $x = 7;’ =>
-        “use v6.e.PREVIEW;\nsay \$*RAKU.version, \$x # OUTPUT: «v6.e7»”,
-    '… in hidden code'                          => ‘use v6.e.PREVIEW;’ => ‘say $*RAKU.version # OUTPUT: «v6.e»’;
-plan 1 + @blocks;
+# ($*ERR, so that a failure and its diagnostics stay together)
+my $child   = run $*EXECUTABLE, “-I{$?FILE.IO.parent(3)}”, '-e',
+                  ‘BEGIN $*ERR = $*OUT; use _ :Test; doctest @*ARGS[0]’, (|@passes, |@fails)».value.join(“\n”),
+                  :out, :merge, :env(%*ENV, :RAKU_TEST_DIE_ON_FAIL(''));   # it would end at the first `not ok`
+my $printed = $child.out.slurp(:close);
+my @results = $printed.split(/^^ <?before ['not ']? 'ok ' \d>/).skip;
 
-my $markdown = @blocks.map({ (“<!-- doctest hidden => '{.value.key}' -->\n” if .value.key eq none('ok', 'not ok'))
-                             ~ “```raku\n{.value.value}\n```\n” }).join(“\n”);
-my $doctest  = run $*EXECUTABLE, “-I{$?FILE.IO.parent(3)}”, '-e', ‘use _ :Test; doctest @*ARGS[0]’, $markdown,
-                   :out, :merge, :env(%*ENV, :RAKU_TEST_DIE_ON_FAIL(''));   # it would end at the first `not ok`
-my $output   = $doctest.out.slurp(:close);
-my @verdicts = $output.lines».match(/^ ['not ']? ok » <?before ‘ ’ \d>/).grep(?*);
-is +@verdicts, +@blocks, 'each block is one test' or diag $output;
-for @blocks.kv -> $i, $_ {
-    is @verdicts[$i] // 'nothing', (.value.key eq 'not ok' ?? 'not ok' !! 'ok'), .key }
+plan 1 + @passes + @fails;
+is +@results, @passes + @fails, 'doctest gives one result for each block'
+    or diag “It printed:\n{$printed.lines.tail(20).join(“\n”)}”;
+
+sub verdict-is($result, $expected, $description, :$input) is test-assertion {
+    is ($result // 'nothing').match(/^ ['not ok' | ok | nothing]/), $expected, $description
+        or diag “doctest was given:\n{$input}and printed:\n{$result // 'nothing'}” }
+
+for @passes.kv -> $i, (:key($which), :value($input)) {
+    verdict-is @results[$i], 'ok', “doctest passes a block $which”, :$input }
+for @fails.kv -> $i, (:key($which), :value($input)) {
+    verdict-is @results[@passes + $i], 'not ok', “doctest fails a block $which”, :$input }

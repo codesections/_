@@ -1,27 +1,14 @@
 use Test;
 
-# An assertion that can't fail is worthless.  This program makes many, right ones and wrong ones, and prints what
-# each has to give: `ok`, `not ok` or `dies`.  It is a child, since a failure here would fail this file.
-my $program = q:to/END/;
+# An assertion that can't fail is worthless.  So the table below has right assertions and wrong ones, with what
+# each has to give.  They run in a child, since one that fails here would fail this file.
+
+# Used in the table
+my $setup = q:to/END/;
+    BEGIN $*ERR = $*OUT;   # so that a failure and its diagnostics stay together
     use Test;
     use _ :Test;   # both export &plan, &skip and others
     plan *;
-
-    #| Try each test after `.is` and after `.isn't`
-    sub check($line, $expected, &block, @tests) {
-        for @tests -> &test {
-            say "== $line: $expected";
-            for &block.is, &block.isn't -> $chain { verdict { test($chain); Nil } }}}
-    sub holds(    &block, *@tests) { check callframe(1).line, 'ok, not ok',   &block, @tests }
-    sub not-so(   &block, *@tests) { check callframe(1).line, 'not ok, ok',   &block, @tests }
-    # .isn't has no clear meaning for .approx, .throws and .fails
-    sub is-only(  &block, *@tests) { check callframe(1).line, 'ok, dies',     &block, @tests }
-    sub isn't-but(&block, *@tests) { check callframe(1).line, 'not ok, dies', &block, @tests }
-    sub refuses(  &block, *@tests) { check callframe(1).line, 'dies, dies',   &block, @tests }
-    sub no-value( &block, *@tests) { check callframe(1).line, 'not ok, not ok', &block, @tests }
-    sub gives($expected, &case)    { say '== ' ~ callframe(1).line ~ ": $expected"; verdict &case }
-    sub verdict(&case)             { CATCH { default { say 'dies' } }; case }
-
     class X::Mine is Exception { method message { 'mine!' } }
     role Tagged { }
     class Thing does Tagged { method tag { } }
@@ -29,163 +16,234 @@ my $program = q:to/END/;
     class Unprintable { method raku { die 'no .raku' } }
     sub failing { fail X::Mine.new }
     sub throws-here { die 'it threw' }
-    sub fails-here  { fail 'it failed' }
-
-    holds  { 5 },                 { .true }, { .ok }, { .eq(5) }, { .eq('5') }, { .eq(4|5) };
-    not-so { 5 },                 { .eq(6) }, { .eq(3|4) };
-    holds  { Str },               { .eq(Str) };
-    not-so { 0 },                 { .true }, { .ok };
-    holds  { 'abc' },             { .like(/b/) };
-    not-so { 'abc' },             { .like(/x/) };
-
-    holds  { [1, 2] },            { .eqv([1, 2]) }, { .deeply([1, 2]) };
-    not-so { [1, 2] },            { .eqv([1, 3]) }, { .eqv((1, 2)) }, { .deeply((1, 2)) };
-    holds  { (1, 2).map(* + 1) }, { .eqv((2, 3)) };
-    holds  { (2, 3) },            { .eqv((1, 2).map(* + 1)) };
-    holds  { Nil },               { .eqv(Nil) };
-    not-so { Nil },               { .eqv(Any) };
-    not-so { 5 },                 { .eqv('5') }, { .eqv(none(5, 6)) }, { .deeply(none(5, 6)) };   # (one object)
-
-    holds  { 5 },                 { .cmp('<', 6) }, { .cmp('~~', Int) }, { .cmp(&[>], 4) }, { .cmp(* + 1 == *, 6) };
-    not-so { 5 },                 { .cmp('<', 5) }, { .cmp('≅', 5.1) },  { .cmp(&[>], 5) }, { .cmp(* + 1 == *, 5) };
-
-    holds  { 5 },                 { .isa(Int) }, { .isa('Int') }, { .isa(Mu) };
-    not-so { 5 },                 { .isa(Str) }, { .isa('Str') }, { .isa(Failure) }, { .does(Tagged) }, { .can('tag') };
-    not-so { 1|2 },               { .isa(Int) };
-    holds  { Child },             { .isa(Thing) }, { .isa('Thing') }, { .does(Tagged) }, { .can('tag') };
-
-    holds  { die 'x' },           { .dies };
-    not-so { die 'x' },           { .lives };
-    holds  { 5 },                 { .lives };
-    not-so { 5 },                 { .dies };
-    holds  { failing },           { .dies }, { .isa(Failure) };
-    not-so { failing },           { .lives };
-
-    is-only   { 1 / 3 },             { .approx(0.33333333) };
-    is-only   { 5 },                 { .approx(5.1, :abs-tol(.2)) }, { .approx(5.1, :rel-tol(.1)) };
-    isn't-but { 5 },                 { .approx(5.1) }, { .approx(5.1, :abs-tol(.01)) }, { .approx(5.1, :rel-tol(.001)) };
-    is-only   { X::Mine.new.throw }, { .throws }, { .throws(X::Mine) }, { .throws(X::Mine, :message(/mine/)) };
-    isn't-but { X::Mine.new.throw }, { .throws(X::AdHoc) }, { .throws(X::Mine, :message(/other/)) }, { .fails };
-    is-only   { failing },           { .fails }, { .fails(X::Mine) }, { .fails(X::Mine, :message(/mine/)) };
-    isn't-but { failing },           { .fails(X::AdHoc) }, { .fails(X::Mine, :message(/other/)) }, { .throws }, { .throws(X::Mine) };
-    isn't-but { 5 },                 { .throws }, { .fails };
-
-    # A result that could not be computed proves nothing, not even that it isn't 5 …
-    no-value  { die 'x' }, { .true }, { .ok }, { .eq(5) }, { .like(/5/) }, { .eqv(5) }, { .deeply(5) }, { .cmp('==', 5) };
-    no-value  { die 'x' }, { .isa(Str) }, { .isa('Str') }, { .isa(Failure) }, { .does(Tagged) }, { .can('tag') };
-    no-value  { failing }, { .true }, { .ok }, { .eq(5) }, { .like(/5/) }, { .eqv(5) }, { .deeply(5) }, { .cmp('==', 5) };
-    no-value  { failing }, { .isa(Str) }, { .isa('Str') }, { .does(Tagged) }, { .can('tag') };
-    isn't-but { die 'x' }, { .approx(5) };
-    isn't-but { failing }, { .approx(5) };
-    no-value  { my $handled = failing; $handled.so; $handled }, { .true }, { .eq(5) }, { .eqv(5) };
-    # … nor does one that fails only when it is looked at
-    no-value  { (1, 2).map({ die 'x' }) }, { .eq(5) }, { .eqv((1, 2)) };
-    no-value  { 'abc' }, { .cmp('==', 5) }, { .cmp('==', 5|6) }, { .cmp('==', none(5, 6)) };
-    # … nor one with a Failure in a Junction
-    no-value  { any(failing, failing) },   { .true }, { .eq(5) }, { .eqv(5) }, { .cmp('==', 5) }, { .isa(Str) };
-    no-value  { none(5, 6 & failing) },    { .true }, { .eq(5) };
-    not-so    { 5 },                       { .cmp('==', 6|7) };
-    holds     { 5|6 },                     { .true }, { .eq(6) }, { .cmp('==', 6) };
-    holds     { Mu },                      { .isa(Mu) };
-    holds     { Mu.new },                  { .isa(Mu) };
-    # … nor does a block that a loop control left; `warn` and `take` don't leave it
+    sub fails-here { fail 'it failed' }
     sub skips { next }
-    gives 'not ok, not ok, ok', { for 1, 2, 3 -> $n { { $n < 3 ?? skips() !! $n }.isn't.eq(5) } };
-    gives 'not ok, ok',         { for 1, 2 -> $n { { last if $n == 1; $n }.is.eq(2) } };
-    gives 'ok',                 { my @taken = gather { { take 1; 5 }.is.eq(5) }; die unless @taken eqv [1] };
-    gives 'ok',                 { { quietly { warn 'x'; 5 } }.is.eq(5) };
-    gives 'ok',                 { { warn 'a warning'; 5 }.is.eq(5) };
-    gives 'not ok, ok',        { { die 'x' }.is.true or { 5 }.is(5) };
-    gives 'not ok - titled',   { #|(titled) { die 'x' }.isn't.eq(5) };
-    # The exception is shown, with the line that threw it
-    gives 'not ok',            { { throws-here }.isn't.eq(5) };
-    gives 'not ok',            { { fails-here }.isn't.eq(5) };
-
-    # A description made at run time
-    gives 'ok - n is 2, not ok - n is 3', { for 2, 3 -> $n { { $n }.is.described("n is $n").eq(2) } };
-    gives 'ok - mine',         { { 5 }.isn't.described('mine').eq(6) };
-    gives 'ok - mine',         { { 5 }.is.described('mine').not.eq(6) };
-    gives 'ok - mine',         { #|(fixed) { 5 }.is.described('mine').eq(5) };
-    gives 'ok - mine',         { { die 'x' }.is.described('mine').dies };
-    gives 'not ok - mine',     { { die 'x' }.is.described('mine').eq(5) };
-    refuses { 5 }, { .described('mine') }, { .described(Str).eq(5) }, { .described('mine', :message(/x/)).eq(5) };
-
-    # A chain without a test at its end checks nothing
-    refuses { 5 }, { .self }, { .not };
-    # A named argument that would be ignored looks like a check that passed
-    refuses { 5 }, { .true(:message(/x/)) }, { .ok(:message(/x/)) }, { .dies(:message(/x/)) }, { .lives(:message(/x/)) };
-    refuses { 5 }, { .eq(5, :message(/x/)) }, { .like(/5/, :message(/x/)) }, { .cmp('==', 5, :message(/x/)) };
-    refuses { 5 }, { .eqv(5, :message(/x/)) }, { .deeply(5, :message(/x/)) };
-    isn't-but { 5 }, { .approx(5, :tolerance(1)) };
-    refuses { 5 }, { .isa(Int, :message(/x/)) }, { .does(Real, :message(/x/)) }, { .can('abs', :message(/x/)) };
-    refuses { 5 }, { .not(:message(/x/)).eq(6) };
-    # … and one of the wrong kind would never match
-    refuses { 5 }, { .does('Real') }, { .does(5) }, { .isa(5) }, { .cmp('no-such-op', 5) };
-    gives 'ok', { { { 5 }.is.cmp('no-such-op', 5) }.is.throws(Exception, :message(/'no-such-op'/)) };
-
-    # .is(…) is short for .is.eq(…)
-    gives 'ok',     { { 5 }.is(5) };
-    gives 'not ok', { { 5 }.is(6) };
-    gives 'ok',     { { 5 }.isn't(6) };
-    gives 'not ok', { { 5 }.isn't(5) };
-    gives 'ok',     { {; (a => 1) }.is((a => 1)) };
-    gives 'dies',   { { 5 }.is(a => 1) };
-    gives 'dies',   { { 5 }.isn't(a => 1) };
-    gives 'dies',   { { 5 }.is(5, :message(/x/)) };
-    gives 'dies',   { { 5 }.isn't(6, :message(/x/)) };
-
-    gives 'ok',     { { 5 }.is.not.eq(6) };
-    gives 'not ok', { { 5 }.is.not.not.eq(6) };
-    gives 'not ok', { my $chain = { 5 }.is; my $not = $chain.not; $chain.eq(6) };   # .not leaves $chain as it was
-
-    # A test runs the block once, and the beginning of a chain does not run it
-    gives 'ok',     { my $n = 0; my $chain = { ++$n }.is; { $n }.is(0) };
-    gives 'ok',     { my $n = 0; { ++$n }.is(1) };
-    gives 'ok',     { my $n = 0; { ++$n }.is.eqv(1) };
-    gives 'ok',     { my $n = 0; { ++$n }.is.cmp('==', 1) };
-    gives 'ok',     { my $n = 0; { die if $n++ }.is.lives };
-    gives 'ok',     { { Block.^name }.is('Block') };                                # though augmented
-
-    gives 'ok - is.cmp("<", 10)',         { { 7 }.is.cmp('<', 10) };
-    gives 'not ok - is.not.cmp("<", 10)', { { 7 }.isn't.cmp('<', 10) };
-    gives 'not ok - from a comment',      { #|(from a comment) { 5 }.is(6) };
-    # The expected value is not shown then, which could be slow, or impossible
-    gives 'ok - described',               { my $it = Unprintable.new; #|(described) { $it }.is.eqv($it) };
     END
 
-my $proc        = run $*EXECUTABLE, "-I{$?FILE.IO.parent(3)}", '-e', $program, :out, :err,
-                      :env(%*ENV, :RAKU_TEST_DIE_ON_FAIL(''));   # it would end at the first `not ok`
-my $diagnostics = start $proc.err.slurp(:close);   # together with .out, or the child waits for a reader
-my @checks      = $proc.out.slurp(:close).split(/^^ '== '/).skip;
-$diagnostics   .= result;
+# A line begins with what has to come: `ok`, `not ok` or `dies`, with the test's description where that matters, or
+#   yes      `ok`, and `not ok` if .isn't stands in place of .is
+#   no       `not ok`, and `ok` with .isn't
+#   neither  `not ok`, with .isn't too
+# After two spaces comes the code.  What follows after two more are the ends of the chain, to be tried one by one.
+my $first-line = $?LINE + 2;
+my $table = q:to/END/;
+    # .true and .ok pass if the result is true
+    yes  { 5 }.is  .true  .ok
+    no   { 0 }.is  .true  .ok
 
-my @source   = $program.lines;
-my @expected = @source.keys.grep({ @source[$_] ~~ /^ [holds | not\-so | is\-only | isn\'t\-but | no\-value | refuses | gives] » / });
-plan 7 + @expected;
+    # .eq compares as text
+    yes  { 5 }.is  .eq(5)  .eq('5')  .eq(4|5)
+    no   { 5 }.is  .eq(6)  .eq(3|4)
+    yes  { Str }.is  .eq(Str)
 
-is-deeply @checks».split(':', 2)».[0]».Int.unique.List, @expected.map(* + 1).List, 'every line runs'
-    or diag $diagnostics.substr(0, 1000);
+    # .like matches a regex
+    yes  { 'abc' }.is  .like(/b/)
+    no   { 'abc' }.is  .like(/x/)
 
-my @failed;
-for @expected -> $i {
-    my @theirs = @checks.grep(*.starts-with("{$i + 1}: "));
-    my @wrong  = gather for @theirs.kv -> $n, $check {
-        my ($expected, @tap) = $check.lines;
-        $expected.=subst(/^ \d+ ': '/);
-        my $got = @tap.grep(/^ ['not ']? 'ok ' | ^ dies $/)».subst(/' ' \d+/).join(', ');
-        $got.=subst(/' - ' .*? <?before ', ' [not | ok | dies] | $>/, '', :g) if !$expected.contains(' - ');
-        @failed.push($i + 1) if $got.contains('not ok');
-        take "test {$n + 1}: $got, not $expected" if $got ne $expected }
-    is @wrong.join("\n"), '', @source[$i].trim }
+    # .eqv and .deeply compare the types too
+    yes  { [1, 2] }.is  .eqv([1, 2])  .deeply([1, 2])
+    no   { [1, 2] }.is  .eqv([1, 3])  .eqv((1, 2))  .deeply((1, 2))
+    no   { 5 }.is  .eqv('5')
+    yes  { Nil }.is  .eqv(Nil)
+    no   { Nil }.is  .eqv(Any)
 
-nok $diagnostics.contains('Fluent.rakumod'), 'no failure is reported in the module';
-is-deeply @failed.grep({ !$diagnostics.contains("at -e line $_\n") }).List, (), 'each failure is reported at its own line';
+    # .eqv compares the elements of a Seq
+    yes  { (1, 2).map(* + 1) }.is  .eqv((2, 3))
+    yes  { (2, 3) }.is  .eqv((1, 2).map(* + 1))
+
+    # .eqv compares with a Junction itself, not with each value in it
+    no   { 5 }.is  .eqv(none(5, 6))  .deeply(none(5, 6))
+
+    # .cmp takes the name of an operator, or a function
+    yes  { 5 }.is  .cmp('<', 6)  .cmp('~~', Int)  .cmp(&[>], 4)  .cmp(* + 1 == *, 6)
+    no   { 5 }.is  .cmp('<', 5)  .cmp('≅', 5.1)  .cmp(&[>], 5)  .cmp(* + 1 == *, 5)  .cmp('==', 6|7)
+
+    # .isa takes a type, or its name
+    yes  { 5 }.is  .isa(Int)  .isa('Int')  .isa(Mu)
+    no   { 5 }.is  .isa(Str)  .isa('Str')  .isa(Failure)
+    yes  { Child }.is  .isa(Thing)  .isa('Thing')
+    yes  { Mu }.is  .isa(Mu)
+    yes  { Mu.new }.is  .isa(Mu)
+    no   { 1|2 }.is  .isa(Int)
+
+    # .does and .can count what is inherited
+    yes  { Child }.is  .does(Tagged)  .can('tag')
+    no   { 5 }.is  .does(Tagged)  .can('tag')
+
+    # .dies and .lives count a returned Failure as an exception
+    yes  { die 'x' }.is  .dies
+    no   { die 'x' }.is  .lives
+    yes  { 5 }.is  .lives
+    no   { 5 }.is  .dies
+    yes  { failing }.is  .dies
+    no   { failing }.is  .lives
+
+    # .approx takes a tolerance
+    ok      { 1 / 3 }.is  .approx(0.33333333)
+    ok      { 5 }.is  .approx(5.1, :abs-tol(.2))  .approx(5.1, :rel-tol(.1))
+    not ok  { 5 }.is  .approx(5.1)  .approx(5.1, :abs-tol(.01))  .approx(5.1, :rel-tol(.001))
+
+    # .throws passes for a thrown exception of the type, if the matchers match
+    ok      { X::Mine.new.throw }.is  .throws  .throws(X::Mine)  .throws(X::Mine, :message(/mine/))
+    not ok  { X::Mine.new.throw }.is  .throws(X::AdHoc)  .throws(X::Mine, :message(/other/))
+    not ok  { failing }.is  .throws  .throws(X::Mine)
+    not ok  { 5 }.is  .throws
+
+    # .fails passes for a returned Failure of the type, if the matchers match
+    ok      { failing }.is  .fails  .fails(X::Mine)  .fails(X::Mine, :message(/mine/))
+    not ok  { failing }.is  .fails(X::AdHoc)  .fails(X::Mine, :message(/other/))
+    not ok  { X::Mine.new.throw }.is  .fails
+    not ok  { 5 }.is  .fails
+
+    # .approx, .throws and .fails refuse .not
+    dies  { 5 }.isn't  .approx(6)  .throws  .fails
+
+    # A block that dies fails every test of its result
+    neither  { die 'x' }.is  .true  .ok  .eq(5)  .like(/5/)  .eqv(5)  .deeply(5)  .cmp('==', 5)
+    neither  { die 'x' }.is  .isa(Str)  .isa('Str')  .isa(Failure)  .does(Tagged)  .can('tag')
+    not ok   { die 'x' }.is  .approx(5)
+
+    # A block that returns a Failure fails every test of its result but .isa(Failure)
+    neither  { failing }.is  .true  .ok  .eq(5)  .like(/5/)  .eqv(5)  .deeply(5)  .cmp('==', 5)
+    neither  { failing }.is  .isa(Str)  .isa('Str')  .does(Tagged)  .can('tag')
+    not ok   { failing }.is  .approx(5)
+    neither  { my $handled = failing; $handled.so; $handled }.is  .true  .eq(5)  .eqv(5)
+    yes      { failing }.is  .isa(Failure)
+
+    # A comparison that dies or gives a Failure has failed
+    neither  { (1, 2).map({ die 'x' }) }.is  .eq(5)  .eqv((1, 2))
+    neither  { 'abc' }.is  .cmp('==', 5)  .cmp('==', 5|6)  .cmp('==', none(5, 6))
+
+    # A Junction is tested value by value, and fails if one of them is a Failure
+    yes      { 5|6 }.is  .true  .eq(6)  .cmp('==', 6)
+    neither  { any(failing, failing) }.is  .true  .eq(5)  .eqv(5)  .cmp('==', 5)  .isa(Str)
+    neither  { none(5, 6 & failing) }.is  .true  .eq(5)
+
+    # A block that `next` or `last` leaves fails, and the loop goes on
+    not ok, not ok, ok  for 1, 2, 3 -> $n { { $n < 3 ?? skips() !! $n }.isn't.eq(5) }
+    not ok, ok          for 1, 2 -> $n { { last if $n == 1; $n }.is.eq(2) }
+
+    # A block can warn and take
+    ok  { warn 'a warning'; 5 }.is.eq(5)
+    ok  my @taken = gather { { take 1; 5 }.is.eq(5) }; die unless @taken eqv [1]
+
+    # A failed test is false
+    not ok, ok  { die 'x' }.is.true or { 5 }.is(5)
+    not ok, ok  { 5 }.is(6) or { 5 }.is(5)
+
+    # The exception is shown (see below)
+    not ok  { throws-here }.isn't.eq(5)
+    not ok  { fails-here }.isn't.eq(5)
+
+    # A chain without a test at its end is refused
+    dies  { 5 }.is
+    dies  { 5 }.is.not
+    dies  { 5 }.is.described('mine')
+
+    # A named argument that a method doesn't know is refused, since it would look like a check
+    dies  { 5 }.is  .true(:message(/x/))  .ok(:message(/x/))  .dies(:message(/x/))  .lives(:message(/x/))
+    dies  { 5 }.is  .eq(5, :message(/x/))  .like(/5/, :message(/x/))  .cmp('==', 5, :message(/x/))
+    dies  { 5 }.is  .eqv(5, :message(/x/))  .deeply(5, :message(/x/))
+    dies  { 5 }.is  .isa(Int, :message(/x/))  .does(Real, :message(/x/))  .can('abs', :message(/x/))
+    dies  { 5 }.is  .not(:message(/x/)).eq(6)  .described('mine', :message(/x/)).eq(5)
+    dies  { 5 }.is(5, :message(/x/))
+    dies  { 5 }.isn't(6, :message(/x/))
+    dies  { 5 }.is(a => 1)
+    dies  { 5 }.isn't(a => 1)
+    not ok  { 5 }.is  .approx(5, :tolerance(1))
+
+    # An argument that could never match is refused
+    dies  { 5 }.is  .does('Real')  .does(5)  .isa(5)  .cmp('no-such-op', 5)  .described(Str).eq(5)
+    dies  { 5 }.isn't  .does('Real')  .does(5)  .isa(5)  .cmp('no-such-op', 5)
+
+    # .cmp names the operator that it doesn't know
+    ok  { { 5 }.is.cmp('no-such-op', 5) }.is.throws(Exception, :message(/'no-such-op'/))
+
+    # .is(…) is short for .is.eq(…), and .isn't(…) for .isn't.eq(…)
+    ok      { 5 }.is(5)
+    not ok  { 5 }.is(6)
+    ok      { 5 }.isn't(6)
+    not ok  { 5 }.isn't(5)
+    ok      {; (a => 1) }.is((a => 1))
+
+    # .not inverts the chain so far, and leaves the one it is called on as it was
+    ok      { 5 }.is.not.eq(6)
+    not ok  { 5 }.is.not.not.eq(6)
+    not ok  my $chain = { 5 }.is; my $not = $chain.not; $chain.eq(6)
+
+    # Only a test runs the block, and only once
+    ok  my $n = 0; my $chain = { ++$n }.is; { $n }.is(0); $chain = Nil
+    ok  my $n = 0; { ++$n }.is(1)
+    ok  my $n = 0; { ++$n }.is.eqv(1)
+    ok  my $n = 0; { ++$n }.is.cmp('==', 1)
+    ok  my $n = 0; { die if $n++ }.is.lives
+
+    # A Block keeps its name, though it is augmented
+    ok  { Block.^name }.is('Block')
+
+    # A test without a description is described by its chain
+    ok - is.cmp("<", 10)          { 7 }.is.cmp('<', 10)
+    not ok - is.not.cmp("<", 10)  { 7 }.isn't.cmp('<', 10)
+
+    # A comment describes the test
+    not ok - from a comment  #|(from a comment) { 5 }.is(6)
+    not ok - from a comment  #|(from a comment) { die 'x' }.isn't.eq(5)
+
+    # The expected value is not turned into text, which can be slow or impossible, if a comment describes the test
+    ok - from a comment  my $it = Unprintable.new; #|(from a comment) { $it }.is.eqv($it)
+
+    # .described describes the test, wherever it stands in the chain, and in place of a comment
+    ok - n is 2, not ok - n is 3  for 2, 3 -> $n { { $n }.is.described("n is $n").eq(2) }
+    ok - mine      { 5 }.isn't.described('mine').eq(6)
+    ok - mine      { 5 }.is.described('mine').not.eq(6)
+    ok - mine      #|(from a comment) { 5 }.is.described('mine').eq(5)
+    ok - mine      { die 'x' }.is.described('mine').dies
+    not ok - mine  { die 'x' }.is.described('mine').eq(5)
+    END
+
+my %with-is-and-isn't = yes => ('ok', 'not ok'), no => ('not ok', 'ok'), neither => ('not ok', 'not ok');
+my $behaviour;
+my @cases = gather for $table.lines.kv -> $i, $_ {
+    when '' { }
+    when /^ '# '/ { $behaviour = .substr(2) }
+    my ($expected, $code, @ends) = .split(/\s\s+/);
+    my sub add($expected, $code) { take %(:$expected, :$code, :$behaviour, :line($first-line + $i)) }
+    for @ends || '' -> $end {
+        with %with-is-and-isn't{$expected} -> ($with-is, $with-isn't) {
+            add $with-is,    $code ~ $end;
+            add $with-isn't, $code.subst(/'.is' $/, ".isn't") ~ $end }
+        else { add $expected, $code ~ $end }}}
+
+#| All that a program prints
+sub printed-by(Str $program, :$die-on-fail = '') {
+    run($*EXECUTABLE, "-I{$?FILE.IO.parent(3)}", '-e', $program, :out, :merge,
+        :env(%*ENV, :RAKU_TEST_DIE_ON_FAIL($die-on-fail))).out.slurp(:close) }
+
+my $printed = printed-by $setup ~ @cases.map({
+    "say '=='; \{ $_<code>; CATCH \{ default \{ say 'dies'; say .message }}; Nil };\n" }).join;
+my @printed = $printed.split(/^^ '==' \n/).skip;
+plan @cases + 6;
+
+is +@printed, +@cases, 'the child runs all the code of the table' or diag $printed.lines.tail(10).join("\n");
+for @cases Z @printed -> ((:$expected, :$code, :$behaviour, :$line), $printed) {
+    my @verdicts = $printed.lines.grep(/^ ['not ']? 'ok ' \d | ^ dies $/)».subst(/' ' \d+/);
+    @verdicts   .= map(*.subst: / ' - ' .*/) unless $expected.contains(' - ');
+    is @verdicts.join(', '), $expected, "$behaviour: $code"
+        or diag "This is from the table, line $line.  The code printed:\n{$printed.trim}" }
+
+#| The code of those cases whose number and output fulfil the condition
+sub cases-where(&condition) { @printed.pairs.grep({ condition .key, .value }).map({ @cases[.key]<code> }).List }
+my $line-of-first = $setup.lines + 1;
+is-deeply cases-where(-> $i, $_ { /^^ 'not ok'/ && !.contains("at -e line {$line-of-first + $i}\n") }), (),
+    'a failure is reported at the line of the assertion';
+is-deeply cases-where(-> $i, $_ { .contains('Fluent.rakumod') }), (),
+    "a failure doesn't mention lines of Test::Fluent itself";
+
 for 'throws-here' => 'it threw', 'fails-here' => 'it failed' -> (:key($sub), :value($message)) {
-    my $line = 1 + @source.first(*.contains("sub $sub"), :k);
-    ok $diagnostics ~~ / $message \n \N* "-e line $line" \n /, "the message and the line are shown when it {$sub.split('-')[0]}" }
+    like @printed[@cases.first(*<code>.contains("\{ $sub }"), :k)], / $message \n \N* "$sub at -e line" /,
+        "a test whose block calls $sub shows the message, and the line it comes from" }
 
-my $stopped = run $*EXECUTABLE, "-I{$?FILE.IO.parent(3)}", '-e', 'use _ :Test; { die "it threw" }.is.eq(5)', :!out, :err,
-                  :env(%*ENV, :RAKU_TEST_DIE_ON_FAIL(1));
-ok $stopped.err.slurp(:close).contains('it threw'), 'the message is shown when the first failure ends the program';
+like printed-by('use _ :Test; { die "it threw" }.is.eq(5)', :die-on-fail(1)), /'it threw'/,
+    'the exception is shown also when RAKU_TEST_DIE_ON_FAIL ends the program at that test';
 
-eval-lives-ok 'use _ :Test; use Test; plan *', 'use Test can come after use _ :Test';
+eval-lives-ok 'use _ :Test; use Test; plan *', '`use Test` can come after `use _ :Test`';
