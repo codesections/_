@@ -20,6 +20,8 @@ subtest ":justify", {
     { align-columns($text, :justify<center>) }.is: " The   quick fox\n ran\njumped over  it";
     #| One for each column
     { align-columns($text, :justify<right left center>) }.is: "   The quick fox\n   ran\njumped over  it";
+    #| … also as a Seq
+    { align-columns("a b\nccc d", :justify(<RIGHT LEFT>.map(*.lc))) }.is: "  a b\nccc d";
 }
 
 subtest "Invalid values of :justify", {
@@ -42,7 +44,7 @@ subtest ":gap", {
 
 subtest ":separator", {
     #| Cells can contain spaces, and those around a cell are removed
-    { align-columns("New York, NY\nOhio,OH", :separator(',')) }.is: "New York NY\nOhio     OH";
+    { align-columns("New York , NY\nOhio,OH", :separator(',')) }.is: "New York NY\nOhio     OH";
     #| Cells can be empty
     { align-columns("\tb\tc\naa\t\tcc", :separator("\t")) }.is: "   b c\naa   cc";
     #| It can be a Regex
