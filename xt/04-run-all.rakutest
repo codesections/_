@@ -19,6 +19,7 @@ my %bad =
     'values'             => 'use Test; plan 2; ok 1, "good-name";' ~ "\n" ~ 'is "came", "wanted", "bad-name"',
     'mentions'           => 'use Test; plan 1; is "x: # Failed test y\n# Failed test z", "w"',
     'long'               => 'use Test; plan 1; is "a" x 500 ~ "long-came", "a" x 500 ~ "long-wanted"',
+    'line-ends'          => ｢note "# Failed test 'windows-name'\r\n# at x line 7\r\n# expected: 1\r\n"｣,
     'huge'               => 'use Test; plan 2; is "a" x 1_000_000, "b"; is "a\n" x 100_000, "b"',
     'stopped'            => 'use Test; plan 2; ok 1; sub tool { .say for ^20; say "last-words"; exit }; tool; ok 1',
     'stopped-no-plan'    => 'use Test; ok 1; exit; done-testing',
@@ -79,7 +80,7 @@ subtest 'A run of everything, some of it bad', {
               'It reports the bad files, and only those';
     my @shown = |<bad-inner bad-stdout wanted came last-words died-of-this $undeclared died-after-many
                    long-came long-wanted>, 'x: # Failed test y', '# Failed test z',
-                'xt/bad/values.rakutest:2: bad-name', |(1..30).map({ "failure-$_\n" });
+                'xt/bad/values.rakutest:2: bad-name', 'x:7: windows-name', |(1..30).map({ "failure-$_\n" });
     is-deeply @shown.grep({ !$output.contains($_) }).List, (),
               'It shows each failed test with its line, both values, and the end of a file that stopped';
     is-deeply <good-name good-inner>.grep({ $output.contains($_) }).List, (), 'It shows no passed test';

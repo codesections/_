@@ -53,6 +53,7 @@ sub result-of($test, :@raku, :$timeout) {
             whenever Promise.in($timeout) { done }}
     $child.kill(9) without $proc;              # (and no waiting: what it started can hold its output open)
     my $seconds = now - $start;
+    for $out, $err { $_ = .subst("\r\n", "\n", :g).subst("\r", '', :g) }   # (utf8-c8 can split a \r\n in two)
 
     # The exit status alone does not tell if something in the file called `exit`.  (Subtests are indented)
     my @out      = $out.lines;
