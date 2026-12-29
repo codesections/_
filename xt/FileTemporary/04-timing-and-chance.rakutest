@@ -18,27 +18,31 @@ subtest “The same seed gives the directory the same name”, {
     # t/FileTemporary needs this for its test of a name that is taken, which it skips otherwise
     sub next-name { srand 20261228; with-tempdir *.basename, :in($world) }
     next-name;
-    #| From the second call of a program on, every call chooses that name
+    #| After the same seed, each call of with-tempdir but the first of a program chooses the same name
     { (next-name() xx 5).unique.elems }.is(1) }
 
 subtest “Several at once”, {
-    my @dirs = await (^8).map: { start with-tempdir { .add(‘file’).spurt(‘x’); sleep .05; $_ }, :in($world) };
-    #| Each thread has a directory of its own
+    my @dirs;
+    #| 8 threads can call with-tempdir at once
+    { @dirs = await (^8).map: { start with-tempdir { .add(‘file’).spurt(‘x’); sleep .05; $_ },
+                                                   :in($world) }}.is.lives;
+    #| 8 threads that call with-tempdir at once get 8 different directories
     { @dirs».Str.unique.elems }.is(8);
-    #| … and each one is removed
+    #| with-tempdir leaves none of the directories behind that 8 threads used at once
     { @dirs.grep(*.e).elems }.is(0) }
 
 subtest “`exit` in another thread”, {
     my $program = ‘use _; await start { with-tempdir { .put; exit 0 }, :in(@*ARGS[0]) }’;
     my $proc    = run $*EXECUTABLE, “-I$root”, ‘-e’, $program, ~$world, :out;
     my @dirs = $proc.out.slurp(:close).lines;
-    #| It removes the directory too
-    { (+@dirs, |@dirs.grep(*.IO.e)) }.is.eqv((1,)) }
+    #| `exit` in a thread that isn't the main one removes the directory of with-tempdir
+    { @dirs.map({ .IO.e ?? ‘still there’ !! ‘gone’ }) }.is.eqv((‘gone’,)) }
 
 subtest “A signal”, {
     #| What becomes of a program that is sent SIGINT once it has printed the path of its temporary directory
     sub interrupted(Str $code) {
-        my $program = Proc::Async.new: $*EXECUTABLE, “-I$root”, ‘-e’, ‘use _; my $in = @*ARGS[0]; ’ ~ $code, ~$world;
+        my $program = Proc::Async.new: $*EXECUTABLE, “-I$root”, ‘-e’, ‘use _; my $in = @*ARGS[0]; ’ ~ $code,
+                                       ~$world;
         my ($dir, $exitcode, @noted);
         react { whenever $program.stdout.lines { $dir //= .IO; $program.kill(SIGINT) }
                 whenever $program.stderr.lines { @noted.push($_) }
@@ -52,18 +56,24 @@ subtest “A signal”, {
 
     if $*DISTRO.is-win { skip ‘Windows ends the program without a signal that it could handle’ }
     else {
-        #| It ends the program, and the directory stays
+        #| The directory stays when SIGINT ends the program
         { interrupted($sleeps)<dir>.d }.is.true;
 
         my %got = interrupted $exits ~ $sleeps;
-        #| … unless the program makes the signal an `exit`, while the block is idle: then it ends with that exit code
-        { (%got<dir>.e, %got<exitcode>) }.is.eqv((False, 130));
+        #| A program that makes SIGINT an `exit` ends with that exit code
+        { %got<exitcode> }.is(130);
+        #| The directory is removed when the program makes SIGINT an `exit`, and the block is idle
+        { %got<dir>.e }.isn't.true;
 
         %got = interrupted $exits ~ ‘my $stop = False; ’ ~ $writes;
-        #| Such an `exit` while the block makes files removes the directory, or leaves it and says so on STDERR
+        #| While the block makes files, an `exit` at SIGINT removes the directory or says on STDERR that it stays
         { %got<noted>.grep(*.contains(“with-tempdir left %got<dir> behind”)).elems }.is(%got<dir>.e ?? 1 !! 0);
 
-        %got = interrupted ‘my $stop = False; signal(SIGINT).tap({ $stop = True }); ’ ~ $writes ~ ‘exit 130 if $stop’;
-        #| A signal that only makes the block stop: the directory is removed, and the program ends with its own
-        #| exit code, having printed nothing to STDERR
-        { (%got<dir>.e, %got<exitcode>, %got<noted>) }.is.eqv((False, 130, [])) }}
+        %got = interrupted ‘my $stop = False; signal(SIGINT).tap({ $stop = True }); ’ ~ $writes
+                           ~ ‘exit 130 if $stop’;
+        #| A program that only makes its block stop at SIGINT, and then calls `exit`, ends with its own exit code
+        { %got<exitcode> }.is(130);
+        #| The directory is removed when SIGINT only makes the block stop
+        { %got<dir>.e }.isn't.true;
+        #| Nothing is printed to STDERR when SIGINT only makes the block stop
+        { %got<noted> }.is.eqv([]) }}

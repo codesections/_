@@ -10,129 +10,22 @@ sub names(IO::Path $dir) { $dir.dir».basename.sort.List }
 
 subtest-in-dir “Writing”, -> $dir {
     my $file = $dir.add(‘file’);
-    #| &spurt-atomically returns True
+    #| spurt-atomically returns True
     { spurt-atomically $file, “first\n” }.is.eqv(True);
-    #| It makes a file that isn't there yet
+    #| spurt-atomically makes a file that isn't there yet
     { $file.slurp }.is(“first\n”);
-    #| It replaces what a file holds, and the path can be a Str
-    { spurt-atomically ~$file, ‘second’; $file.slurp }.is(‘second’);
-    #| The contents can be empty
-    { spurt-atomically $file, ‘’; $file.s }.is(0);
-    #| A relative path is seen from the current directory
+    #| spurt-atomically replaces what a file holds
+    { spurt-atomically $file, ‘second’; $file.slurp }.is(‘second’);
+    #| spurt-atomically takes the path as a Str too
+    { spurt-atomically ~$file, ‘third’; $file.slurp }.is(‘third’);
+    #| spurt-atomically can leave a file empty
+    { spurt-atomically $file, ‘’; $file.slurp }.is(‘’);
+    #| spurt-atomically sees a relative path from the current directory
     { indir $dir, { spurt-atomically ‘relative’, ‘x’ }; $dir.add(‘relative’).slurp }.is(‘x’);
-    #| No other file is left beside them
+    #| spurt-atomically leaves nothing in the directory but the files that it was told to write
     { names $dir }.is.eqv(<file relative>);
-    #| The new file is made beside the old one, not in $*TMPDIR, from where a rename may not be possible
+    #| spurt-atomically makes its new file beside the old one, not in $*TMPDIR, from where a rename can fail
     { my $*TMPDIR = $dir.add(‘missing’); spurt-atomically $file, ‘x’ }.is.lives }
-
-subtest-in-dir “The bytes that are written”, -> $dir {
-    sub bytes(|contents) { given $dir.add(‘file’) { spurt-atomically $_, |contents; .slurp(:bin).list } }
-    #| A Str is written as UTF-8
-    { bytes “é\n” }.is.eqv((0xC3, 0xA9, 0x0A));
-    #| … or in the encoding that :enc names
-    { bytes “é\n”, :enc<latin1> }.is.eqv((0xE9, 0x0A));
-    #| UTF-16 gets no byte-order mark, unlike what `spurt` writes
-    { bytes “é\n”, :enc<utf16> }.is.eqv($*KERNEL.endian == LittleEndian ?? (0xE9, 0, 0x0A, 0) !! (0, 0xE9, 0, 0x0A));
-    #| A line ending stays as it is
-    { bytes “a\r\nb” }.is.eqv((0x61, 0x0D, 0x0A, 0x62));
-    #| … and so does every byte of a Blob
-    { bytes Blob.new(0, 255, 10, 13) }.is.eqv((0, 255, 10, 13)) }
-
-subtest-in-dir “The mode”, -> $dir {
-    if $*DISTRO.is-win { skip ‘Windows has no such modes’ }
-    else {
-        sub mode-when-replaced(Int $mode) {
-            given $dir.add(‘file’) { .spurt(‘old’); .chmod($mode); spurt-atomically $_, ‘new’; .mode.Int.base(8) } }
-        #| A file that only its owner can read stays one
-        { mode-when-replaced 0o600 }.is(‘600’);
-        #| … and a program stays one that everybody can run
-        { mode-when-replaced 0o755 }.is(‘755’);
-        my ($new, $spurted) = <new spurted>.map({ $dir.add($_) });
-        $spurted.spurt(‘x’);
-        #| A file that isn't there yet gets the mode that `spurt` gives one
-        { spurt-atomically $new, ‘x’; ~$new.mode }.is(~$spurted.mode) }}
-
-subtest-in-dir “Links”, -> $dir {
-    if $can-link {
-        my ($target, $link, $second, $upward) = <target link second sub/upward>.map({ $dir.add($_) });
-        $target.spurt(‘old’);
-        $target.symlink($link);
-        $link.symlink($second);
-        $upward.parent.mkdir;
-        $*SPEC.catfile(‘..’, ‘target’).IO.symlink($upward, :!absolute);   # (Windows can't follow a link with /)
-        #| What the target holds after a write to $via, and whether the two are links
-        sub written(IO::Path :$via!) { spurt-atomically $via, “via $via.basename()”;
-                                       ($target.slurp, $via.l, $target.l) }
-
-        #| Writing to a link replaces the file that it leads to, and the link stays a link
-        { written :via($link) }.is.eqv((‘via link’, True, False));
-        #| … also where it leads to another link
-        { written :via($second) }.is.eqv((‘via second’, True, False));
-        $upward.parent.chmod(0o555);   # the new file belongs beside the target, so this directory needn't be writable
-        #| … and where it is relative, in a write-protected directory that isn't the current one
-        { written :via($upward) }.is.eqv((‘via upward’, True, False));
-
-        my ($to-nothing, $loop) = <to-nothing loop>.map({ $dir.add($_) });
-        $dir.add(‘missing’).symlink($to-nothing);
-        $loop.symlink($loop);
-        my @before = names $dir;
-        # (`so` handles a Failure, so these fail unless the refusal is thrown, and not just returned)
-        #| A link that leads to no file is refused
-        { so spurt-atomically $to-nothing, ‘x’ }.is.throws(X::AdHoc, message => *.contains(~$to-nothing));
-        #| … and so is one that leads to itself
-        { so spurt-atomically $loop, ‘x’ }.is.throws(X::AdHoc, message => *.contains(~$loop));
-        #| Nothing is made for them, and both are links still
-        { (names($dir), $to-nothing.l, $loop.l) }.is.eqv((@before.List, True, True)) }
-    else { skip ‘this system makes no symbolic links for us’ }
-
-    my ($file, $other-name) = <file other-name>.map({ $dir.add($_) });
-    $file.spurt(‘old’);
-    if try { so $file.link($other-name) } {
-        #| Another name of the file (a hard link) keeps the old contents, so nothing is written into the old file
-        { spurt-atomically $file, ‘new’; ($file.slurp, $other-name.slurp) }.is.eqv((‘new’, ‘old’)) }
-    else { skip ‘this system makes no hard links for us’ }}
-
-subtest-in-dir “What is not replaced”, -> $dir {
-    my ($file, $pipe, $to-pipe) = <file pipe to-pipe>.map({ $dir.add($_) });
-    $dir.add(‘directory’).mkdir.add(‘inside’).spurt(‘kept’);
-    $file.spurt(‘old’);
-    #| What the file and the directory hold, and the names beside them (but for the pipe below and its link)
-    sub contents { $file.slurp, (try $dir.add(‘directory/inside’).slurp), names($dir).grep(none <pipe to-pipe>).List }
-    #| Whether an attempt throws, and the contents after it
-    sub left-by(&attempt) { try attempt(); ($!.defined, |contents) }
-    my $as-it-was = (‘old’, ‘kept’, <directory file>);
-
-    #| A directory in the way: an exception, and everything is as it was
-    { left-by { spurt-atomically $dir.add(‘directory’), ‘x’ } }.is.eqv((True, |$as-it-was));
-    #| No directory to write in: the same
-    { left-by { spurt-atomically $dir.add(‘no/such/file’), ‘x’ } }.is.eqv((True, |$as-it-was));
-    #| A character that the encoding lacks: the same
-    { left-by { spurt-atomically $file, ‘é’, :enc<ascii> } }.is.eqv((True, |$as-it-was));
-
-    if !$*DISTRO.is-win && run(‘mkfifo’, ~$pipe, :!err) {
-        # (`so` as for the links above: a refusal is thrown, and not just returned as a Failure)
-        #| A named pipe is refused
-        { so spurt-atomically $pipe, ‘x’ }.is.throws(X::AdHoc, message => *.contains(~$pipe));
-        if $can-link { $pipe.symlink($to-pipe);
-                       #| … also where a link leads to it
-                       { so spurt-atomically $to-pipe, ‘x’ }.is.throws(X::AdHoc, message => *.contains(~$to-pipe)) }
-        #| It is a pipe still, and everything is as it was
-        { ($pipe.e && !$pipe.f, |contents) }.is.eqv((True, |$as-it-was)) }
-    else { skip ‘this system makes no named pipes for us’ }
-
-    # (root can do what a mode forbids, and so can anyone on some systems)
-    $file.chmod(0o444);
-    if try $file.open(:a).close { skip ‘this user can write to a write-protected file’ }
-    else { #| A write-protected file is refused
-           { so spurt-atomically $file, ‘new’ }.is.throws(X::AdHoc, message => *.contains(~$file));
-           #| … and everything is as it was
-           { contents }.is.eqv($as-it-was) }
-    $file.chmod(0o644);
-
-    $dir.chmod(0o555);
-    if try $dir.add(‘probe’).open(:x).close { skip ‘this user can write in a write-protected directory’ }
-    else { #| A file in a write-protected directory: an exception, and everything is as it was
-           { left-by { spurt-atomically $file, ‘new’ } }.is.eqv((True, |$as-it-was)) }}
 
 subtest-in-dir “Whoever reads the file while it is replaced”, -> $dir {
     my $file     = $dir.add(‘file’);
@@ -150,15 +43,135 @@ subtest-in-dir “Whoever reads the file while it is replaced”, -> $dir {
         else                 { %reads<failed>++ }}
     $read-enough.keep;
 
-    #| Every write succeeds
+    #| spurt-atomically succeeds every time while another thread reads the file
     { await $writer }.is.lives;
-    #| … and every read gets the whole of the old contents or of the new ones, never less
+    #| No read gets a part of the file while spurt-atomically replaces it: each gets the old contents or the new
     { %reads<torn> }.is(0);
     if $*DISTRO.is-win { skip ‘on Windows a file cannot be read at the instant when it is replaced’ }
-    else               { #| No read fails for want of a file
+    else               { #| No read fails for want of a file while spurt-atomically replaces it
                          { %reads<failed> }.is(0) }
-    #| No other file is left
+    #| spurt-atomically leaves no other file beside one that it has replaced many times
     { names $dir }.is.eqv((‘file’,)) }
+
+subtest-in-dir “The bytes that are written”, -> $dir {
+    sub bytes(|contents) { given $dir.add(‘file’) { spurt-atomically $_, |contents; .slurp(:bin).list } }
+    #| spurt-atomically writes a Str as UTF-8
+    { bytes “é\n” }.is.eqv((0xC3, 0xA9, 0x0A));
+    #| spurt-atomically writes a Str in the encoding that :enc names
+    { bytes “é\n”, :enc<latin1> }.is.eqv((0xE9, 0x0A));
+    my @utf16 = $*KERNEL.endian == LittleEndian ?? (0xE9, 0, 0x0A, 0) !! (0, 0xE9, 0, 0x0A);
+    #| spurt-atomically writes UTF-16 without a byte-order mark, unlike `spurt`
+    { bytes “é\n”, :enc<utf16> }.is.eqv(@utf16.List);
+    #| spurt-atomically writes a line ending as it is in the Str
+    { bytes “a\r\nb” }.is.eqv((0x61, 0x0D, 0x0A, 0x62));
+    #| spurt-atomically writes every byte of a Blob as it is
+    { bytes Blob.new(0, 255, 10, 13) }.is.eqv((0, 255, 10, 13)) }
+
+subtest-in-dir “The mode”, -> $dir {
+    if $*DISTRO.is-win { skip ‘Windows has no such modes’ }
+    else {
+        sub mode-when-replaced(Int $mode) {
+            given $dir.add(‘file’) { .spurt(‘old’); .chmod($mode); spurt-atomically $_, ‘new’; .mode.Int.base(8) }}
+        #| A file that only its owner can read is still one when spurt-atomically has replaced it
+        { mode-when-replaced 0o600 }.is(‘600’);
+        #| A program that everybody can run is still one when spurt-atomically has replaced it
+        { mode-when-replaced 0o755 }.is(‘755’);
+        my ($new, $spurted) = <new spurted>.map({ $dir.add($_) });
+        $spurted.spurt(‘x’);
+        #| A file that spurt-atomically makes gets the mode that `spurt` gives a new file
+        { spurt-atomically $new, ‘x’; ~$new.mode }.is(~$spurted.mode) }}
+
+subtest-in-dir “Links”, -> $dir {
+    if $can-link {
+        my ($target, $link, $second, $upward) = <target link second sub/upward>.map({ $dir.add($_) });
+        $target.spurt(‘old’);
+        $target.symlink($link);
+        $link.symlink($second);
+        $upward.parent.mkdir;
+        $*SPEC.catfile(‘..’, ‘target’).IO.symlink($upward, :!absolute);   # (Windows can't follow a link with /)
+        # The new file belongs beside the target, so the directory of a link needn't be writable
+        $upward.parent.chmod(0o555);
+
+        for $link   => ‘a link’,
+            $second => ‘a link to a link’,
+            $upward => ‘a relative link in a write-protected directory that isn't the current one’
+            -> (:key($via), :value($what)) {
+            my $new = “via $via.basename()”;
+            { spurt-atomically $via, $new; $target.slurp }.is.described(“A write to $what replaces its target”)
+                                                          .eq($new);
+            { $via.l }.is.described(“After a write to $what, it is a link still”).true }
+        #| The file that the links lead to is still a file, not a link
+        { $target.l }.isn't.true;
+
+        my ($to-nothing, $loop) = <to-nothing loop>.map({ $dir.add($_) });
+        $dir.add(‘missing’).symlink($to-nothing);
+        $loop.symlink($loop);
+        my @before = names $dir;
+        #| spurt-atomically refuses a link that leads to no file
+        { spurt-atomically $to-nothing, ‘x’ }.is.throws(X::AdHoc, message => *.contains(~$to-nothing));
+        #| spurt-atomically refuses a link that leads to itself
+        { spurt-atomically $loop, ‘x’ }.is.throws(X::AdHoc, message => *.contains(~$loop));
+        #| spurt-atomically makes no file for a link that it refuses
+        { names $dir }.is.eqv(@before.List);
+        #| The links that spurt-atomically refuses are links still
+        { ($to-nothing, $loop).grep(*.l)».basename }.is.eqv(<to-nothing loop>) }
+    else { skip ‘this system makes no symbolic links for us’ }
+
+    my ($file, $other-name) = <file other-name>.map({ $dir.add($_) });
+    $file.spurt(‘old’);
+    if try { so $file.link($other-name) } {
+        #| Another name of the file (a hard link) keeps the old contents: nothing is written into the old file
+        { spurt-atomically $file, ‘new’; ($file.slurp, $other-name.slurp) }.is.eqv((‘new’, ‘old’)) }
+    else { skip ‘this system makes no hard links for us’ }}
+
+subtest-in-dir “What can't be replaced, and what is left then”, -> $dir {
+    my ($file, $pipe, $to-pipe, $to-file) = <file pipe to-pipe to-file>.map({ $dir.add($_) });
+    $dir.add(‘directory’).mkdir.add(‘inside’).spurt(‘kept’);
+    $file.spurt(‘old’);
+    #| What the file and the directory hold, and the names beside them (but for the pipe and the links made below)
+    sub contents { file   => (try $file.slurp),
+                   inside => (try $dir.add(‘directory/inside’).slurp),
+                   names  => names($dir).grep(none <pipe to-pipe to-file>).List }
+    my $as-it-was = (file => ‘old’, inside => ‘kept’, names => <directory file>);
+
+    my @in-vain = ‘to the path of a directory’        => { spurt-atomically $dir.add(‘directory’), ‘x’ },
+                  ‘to a file in a missing directory’  => { spurt-atomically $dir.add(‘no/such/file’), ‘x’ },
+                  ‘of a character that :enc lacks’    => { spurt-atomically $file, ‘é’, :enc<ascii> };
+    for @in-vain -> (:key($what), :value(&write)) {
+        { write() }.is.described(“spurt-atomically throws for a write $what”).dies;
+        { contents }.is.described(“A failed write $what changes nothing in the directory”).eqv($as-it-was) }
+
+    if !$*DISTRO.is-win && run(‘mkfifo’, ~$pipe, :!err) {
+        #| spurt-atomically refuses a named pipe
+        { spurt-atomically $pipe, ‘x’ }.is.throws(X::AdHoc, message => *.contains(~$pipe));
+        if $can-link { $pipe.symlink($to-pipe);
+                       #| spurt-atomically refuses a link that leads to a named pipe
+                       { spurt-atomically $to-pipe, ‘x’ }.is.throws(X::AdHoc, message => *.contains(~$to-pipe)) }
+        #| A named pipe that spurt-atomically refuses is a pipe still
+        { $pipe.e && !$pipe.f }.is.true;
+        #| spurt-atomically changes nothing else in the directory when it refuses a named pipe
+        { contents }.is.eqv($as-it-was) }
+    else { skip ‘this system makes no named pipes for us’ }
+
+    # (root can do what a mode forbids, and so can anyone on some systems)
+    $file.chmod(0o444);
+    if try $file.open(:a).close { skip ‘this user can write to a write-protected file’ }
+    else { #| spurt-atomically refuses a write-protected file
+           { spurt-atomically $file, ‘new’ }.is.throws(X::AdHoc, message => *.contains(~$file));
+           if $can-link {
+               $file.symlink($to-file);
+               #| spurt-atomically refuses a link that leads to a write-protected file
+               { spurt-atomically $to-file, ‘new’ }.is.throws(X::AdHoc, message => *.contains(~$to-file)) }
+           #| spurt-atomically changes nothing in the directory when it refuses a write-protected file
+           { contents }.is.eqv($as-it-was) }
+    $file.chmod(0o644);
+
+    $dir.chmod(0o555);
+    if try $dir.add(‘probe’).open(:x).close { skip ‘this user can write in a write-protected directory’ }
+    else { #| spurt-atomically throws for a file in a write-protected directory
+           { spurt-atomically $file, ‘new’ }.is.dies;
+           #| A failed write to a file in a write-protected directory changes nothing there
+           { contents }.is.eqv($as-it-was) }}
 
 subtest-in-dir “A large file that only its owner can read”, -> $dir {
     my $file     = $dir.add(‘file’);
@@ -177,29 +190,31 @@ subtest-in-dir “A large file that only its owner can read”, -> $dir {
                                                   try @modes.push(~.mode) if .s }}
     $seen-enough.keep;
 
-    #| Every write succeeds
+    #| spurt-atomically succeeds every time with 5 MB
     { await $writer }.is.lives;
     if $*DISTRO.is-win { skip ‘Windows has no such modes’ }
-    else               { #| No file that held any of the contents was ever open to others
+    else               { #| A new file that will replace one with mode 600 has that mode before it holds anything
                          { @modes.grep(* ne ‘0600’).unique }.is.eqv(()) }
-    #| After one more write, the file holds every byte of them
+    #| spurt-atomically writes every byte of 5 MB
     { spurt-atomically $file, $contents; $file.slurp(:bin) eq $contents }.is.true;
 
     # A program that is killed while it writes leaves its new file behind
     .spurt(‘left behind’) for %names.keys.map({ $dir.add($_) });
-    #| A file that has the name of an earlier new file does not stop the next write
+    #| A file that has the name of an earlier new file doesn't stop the next write
     { spurt-atomically $file, ‘next’ }.is.lives;
-    #| … which leaves it alone
+    #| spurt-atomically leaves alone a file that has the name of an earlier new file
     { $dir.dir.grep(*.basename ne ‘file’)».slurp.unique }.is.eqv((‘left behind’ if %names).List) }
 
 # (Last, since it leaves Raku's random numbers predictable)
 subtest-in-dir “A file that has the name of the new file”, -> $dir {
     $dir.add(‘directory’).mkdir;
-    #| Why a file can't replace the directory.  The same seed gives each attempt the same name for its new file (but
-    #| for the first attempt of a program), and the exception for the rename that fails tells that name
-    sub failure { srand 20261228; try spurt-atomically $dir.add(‘directory’), ‘x’; $! }
-    my $taken = (^9).map({ failure.?from }).rotor(2 => -1).first({ .[0] eq .[1] }).head;
+    #| The path of the new file in a write that fails because a directory can't be replaced: the exception for the
+    #| rename tells it.  The same seed gives every such write the same path (but for the first write of a program)
+    sub new-file { srand 20261228; try spurt-atomically $dir.add(‘directory’), ‘x’; $!.?from }
+    new-file;
+    my $taken = new-file;
     .IO.spurt(‘theirs’) with $taken;
-    if !$taken || (failure.?from // $taken) ne $taken { skip ‘the random names cannot be repeated here’ }
-    else { #| It is not written to, and not deleted when the attempt fails
-           { try $taken.IO.slurp }.is(‘theirs’) }}
+    # (A write that finds the name taken fails before the rename, so it tells no path)
+    if !$taken || (new-file() // $taken) ne $taken { skip ‘the random names cannot be repeated here’ }
+    else { #| spurt-atomically neither writes to a file that has the name of its new file, nor deletes it
+           { $taken.IO.slurp }.is(‘theirs’) }}

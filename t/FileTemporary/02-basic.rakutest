@@ -1,6 +1,6 @@
 use _ <&with-tempdir>;
 use _ :Test;
-plan 6;
+plan 7;
 
 class X::Flaky is Exception { method message { ‘flaky’ } }
 my $root = $?FILE.IO.parent(3);
@@ -14,46 +14,41 @@ $world.mkdir;
 
 subtest “The directory”, {
     my ($dir, %seen);
-    my $value = with-tempdir { $dir  = $_;
-                               %seen = :d(.d), :absolute(.is-absolute), :entries(.dir.elems), :mode(.mode.Int.base(8));
-                               .add(‘a/b/c’).mkdir;
-                               $dir.add($_).spurt(‘x’) for <file a/file a/b/c/file>;
-                               ‘the value’ };
-    #| &with-tempdir returns what the block returns
-    { $value }.is(‘the value’);
-    #| The block gets the absolute path of a directory
-    { ($dir.^name, |%seen<d absolute>) }.is.eqv((‘IO::Path’, True, True));
-    #| … that is empty
+    with-tempdir { $dir  = $_;
+                   %seen = :d(.d), :absolute(.is-absolute), :entries(.dir.elems), :mode(.mode.Int.base(8));
+                   .add(‘a/b/c’).mkdir;
+                   $dir.add($_).spurt(‘x’) for <file a/file a/b/c/file> };
+    #| with-tempdir passes its block an IO::Path
+    { $dir }.is.isa(IO::Path);
+    #| The path that the block gets is absolute
+    { %seen<absolute> }.is.true;
+    #| The path that the block gets leads to a directory
+    { %seen<d> }.is.true;
+    #| The directory is empty when the block begins
     { %seen<entries> }.is(0);
     if $*DISTRO.is-win { skip ‘Windows has no such modes’ }
-    else               { #| … and that only its owner can use
+    else               { #| Only its owner can use the directory
                          { %seen<mode> }.is(‘700’) }
-    #| It is made in $*TMPDIR
+    #| with-tempdir makes the directory in $*TMPDIR
     { $dir.parent.resolve }.is($*TMPDIR.resolve);
-    #| Its name begins with tmp-
+    #| The name of the directory begins with tmp-
     { $dir.basename }.is.like(/^ ‘tmp-’ ./);
-    #| It is removed with its contents when the block ends
+    #| with-tempdir removes the directory, with the files and directories in it, when the block ends
     { $dir.e }.isn't.true;
     #| The block runs in the caller's current directory, not in the new one
     { with-tempdir { ~$*CWD } }.is(~$*CWD);
-
-    my $other = with-tempdir { $_ }, :prefix<my.test_>, :in($world);
-    #| :prefix begins the name
-    { $other.basename }.is.like(/^ ‘my.test_’ ./);
-    #| :in says where it is made
-    { $other.parent.resolve }.is($world.resolve);
-    #| :prefix can be empty
-    { with-tempdir { .d }, :prefix(‘’), :in($world) }.is.lives;
-    #| Every call gets a name of its own
+    #| 20 calls of with-tempdir give their directories 20 different names
     { (with-tempdir({ .basename }, :in($world)) xx 20).unique.elems }.is(20) }
 
 subtest “What the block returns”, {
     sub soft { fail ‘soft’ }
-    #| Nil comes back as Nil, since no variable has held it
+    #| with-tempdir returns what its block returns
+    { with-tempdir { ‘the value’ } }.is(‘the value’);
+    #| with-tempdir returns Nil when its block does, and not Any
     { with-tempdir { Nil } }.is.eqv(Nil);
-    #| A Failure is returned and not thrown
+    #| with-tempdir returns a Failure from its block, and doesn't throw it
     { with-tempdir { soft() } }.is.fails(X::AdHoc);
-    #| `take` in the block reaches a `gather` around the call, and the block goes on
+    #| `take` in the block reaches a `gather` around the call of with-tempdir, and the block goes on
     { eager gather with-tempdir { take 1; take 2 } }.is.eqv((1, 2)) }
 
 subtest “After an exception”, {
@@ -63,25 +58,25 @@ subtest “After an exception”, {
                        LEAVE { $there-at-leave = $dir.add(‘sub/file’).e }
                        $line = $?LINE; die $thrown };
     my $caught = $!;
-    #| The block's exception is thrown
-    { $caught === $thrown }.is.true;
-    #| … with the backtrace that leads to the line that threw it
-    { so $caught.backtrace.list.first({ .line == $line && .file.contains(‘02-basic’) }) }.is.true;
-    #| The directory is removed
+    #| with-tempdir throws the exception that its block threw
+    { $caught }.is.cmp(‘===’, $thrown);
+    #| The exception that with-tempdir passes on has the backtrace of the line in the block that threw it
+    { $caught.backtrace.list.first(*.file.contains(‘02-basic’)).line }.is($line);
+    #| with-tempdir removes the directory when the block throws
     { $dir.e }.isn't.true;
-    #| … after the block's own LEAVE has run
+    #| When the block throws, its own LEAVE still finds the files that it made in the directory
     { $there-at-leave }.is.true }
 
 subtest “After leaving the block with `return`, `last` or `next`”, {
     my @dirs;
     sub returns { with-tempdir { @dirs.push($_); .add(‘file’).spurt(‘x’); return ‘early’ }; ‘late’ }
-    #| `return` returns from the caller
+    #| `return` in the block returns from the routine that called with-tempdir
     { returns() }.is(‘early’);
     my @seen;
     for ^4 -> $n { with-tempdir { @dirs.push($_); next if $n == 1; last if $n == 3; @seen.push($n) } }
-    #| `next` and `last` apply to the caller's loop
+    #| `next` and `last` in the block apply to the loop around the call of with-tempdir
     { @seen }.is.eqv([0, 2]);
-    #| Each of the 5 directories is removed
+    #| with-tempdir leaves no directory behind when `return`, `next` or `last` leaves its block
     { @dirs.grep(*.e).elems }.is(0) }
 
 subtest “After `exit`”, {
@@ -93,25 +88,31 @@ subtest “After `exit`”, {
                                     with-tempdir { .put; .add("sub").mkdir; exit 3 }, :$in } }, :$in’;
     my $proc = run $*EXECUTABLE, “-I$root”, ‘-e’, $program, ~$world, :out;
     my @dirs = $proc.out.slurp(:close).lines;
-    #| A program that imports &with-tempdir in two ways calls `exit` inside a directory of each
-    { +@dirs }.is(2);
-    #| It ends with its own exit code
+    #| A program that calls `exit` in a block of with-tempdir ends with the exit code that it gave
     { $proc.exitcode }.is(3);
-    #| … and both directories are removed
-    { @dirs.grep(*.IO.e) }.is.eqv(()) }
+    #| `exit` in a block of with-tempdir inside another removes the directories of both
+    { @dirs.map({ .IO.e ?? ‘still there’ !! ‘gone’ }) }.is.eqv(<gone gone>) }
+
+subtest “:prefix and :in”, {
+    my $dir = with-tempdir { $_ }, :prefix<my.test_>, :in($world);
+    #| :prefix begins the name of the directory
+    { $dir.basename }.is.like(/^ ‘my.test_’ ./);
+    #| with-tempdir makes the directory in the one that :in names
+    { $dir.parent.resolve }.is($world.resolve);
+    #| with-tempdir takes an empty :prefix
+    { with-tempdir { .d }, :prefix(‘’), :in($world) }.is.lives }
 
 subtest “Invalid arguments”, {
     my @before = $world.dir».basename.sort;
-    #| Whether &with-tempdir throws for these options, and whether the block runs
-    sub refused(*%options) { my $ran = False; try with-tempdir { $ran = True }, |%options; ($!.defined, $ran) }
-
-    #| A :prefix that leads out of the directory is refused before the block runs
-    { refused :prefix<../a>, :in($world) }.is.eqv((True, False));
-    #| … and so is one with a separator of Windows
-    { refused :prefix<a\b>, :in($world) }.is.eqv((True, False));
-    #| … and one that ends with a newline
-    { refused :prefix(“a\n”), :in($world) }.is.eqv((True, False));
-    #| :in has to be a directory that exists
-    { refused :in($world.add(‘missing/deeper’)) }.is.eqv((True, False));
-    #| None of these makes anything
+    my $ran    = False;
+    my @prefixes = ‘../a’ => ‘leads out of the directory’, ‘a\b’ => ‘has a separator of Windows’,
+                   “a\n”  => ‘ends with a newline’;
+    for @prefixes -> (:key($prefix), :value($why)) {
+        my $refusal = “with-tempdir refuses :prefix($prefix.raku()), which $why”;
+        { with-tempdir { $ran = True }, :$prefix, :in($world) }.is.described($refusal).dies }
+    #| with-tempdir refuses an :in that is no directory, and doesn't make it
+    { with-tempdir { $ran = True }, :in($world.add(‘missing/deeper’)) }.is.dies;
+    #| The block doesn't run when with-tempdir refuses an argument
+    { $ran }.isn't.true;
+    #| with-tempdir makes nothing when it refuses an argument
     { $world.dir».basename.sort }.is.eqv(@before.List) }
