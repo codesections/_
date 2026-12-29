@@ -1,5 +1,4 @@
-use Test;
-use Pattern::Match;
+use _ <&choose>, :Test;
 use MONKEY-SEE-NO-EVAL;
 
 # If `choose` says that one signature shadows another, every topic that the second accepts must be one that the
@@ -45,6 +44,8 @@ for ^@branches X ^@branches -> ($prior, $cur) {
     with (@accepted[$cur] (-) @accepted[$prior]).keys.head {
         @wrong.push: "(@signatures[$prior]) doesn't shadow (@signatures[$cur]): @topics[$_].raku()" }}
 
-ok $shadowed > 20, 'many random signatures shadow another';
-is @wrong.join("\n"), '', 'no branch called unreachable accepts a topic that the prior one rejects'
-    or diag "To repeat this, set LOWBAR_SEED=$seed";
+#| Many random signatures shadow another (or the next test would prove little)
+{ $shadowed }.is.cmp('>', 20);
+#| No branch called unreachable accepts a topic that the prior one rejects
+{ @wrong.head(3).join("\n") }.is('');
+diag "To repeat this, set LOWBAR_SEED=$seed" if @wrong || $shadowed ≤ 20;

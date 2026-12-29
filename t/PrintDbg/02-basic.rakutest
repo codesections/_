@@ -1,23 +1,131 @@
-use Test;
-use _;
-plan 10;
+use _ <&dbg>, :Test;
+use MONKEY-SEE-NO-EVAL;
 
-do {
-    # Bind $*OUT so we can check printed output
-    temp $*ERR = my $msg = new(
-        class { has $!txt handles <Str gist raku>;
-                method print(+a) { $!txt = a.join }}:);
+plan 5;
 
-    my token file { '[' $($?FILE.IO.basename) ':'<.ws> \d+ ']' <.ws> }
+#| What the code prints to STDERR
+sub printed(&code) {
+    my $txt = '';
+    { my $*ERR = class { method print(*@a) { $txt ~= @a.join } }.new;
+      code }
+    $txt }
 
-    dbg(my Int $i = 42).&is-deeply: 42,                       'Returns an Int argument';
-    $msg.&like: / <file> 'Int $i = 42'/,                      'Prints an Int in a Scalar';
-    dbg($i, 5).&is-deeply: (42, 5),                           'Returns a list argument';
-    $msg.&like: / <file> '(Int $i=42, 5)'/,                   'Prints a list of (Scalar Int, Int)';
-    dbg(1e0).&is-deeply: 1e0,                                 'Returns a Num argument';
-    $msg.&like: / <file> '1e0'/,                              'Prints a Num';
-    dbg($ = <1>).&is-deeply: <1>,                             'Returns an IntStr argument';
-    $msg.&like: / <file> 'IntStr $ = IntStr.new(1, "1")'/,    'Prints an IntStr';
-    dbg(<1 2 3>).&is-deeply: <1 2 3>,                         'Returns a list of IntStrs';
-    $msg.&like: / <file> '(IntStr.new(1, "1"),' .* '"3"))'/,  'Prints a list of IntStrs ';
+subtest 'Prints the file and line of the call', {
+    plan 14;
+    #| Of this file
+    { printed({ dbg(5) }) }.is("[$?FILE.IO.basename():{$?LINE.fmt('%2d')}] 5\n");
+
+    # What the code prints as line 1234 of example.raku
+    sub example($code, :$line = 1234) {
+        printed { EVAL "\n" x $line - 1 ~ $code, :filename</some/dir/example.raku> } }
+    #| Padding a short number to two places
+    { example 'dbg(5)', :2line }.is("[example.raku: 2] 5\n");
+    #| Several values
+    { example 'dbg(42, 5, "foo".uc, 1+1)' }.is(qq/[example.raku:1234] (42, 5, "FOO", 2)\n/);
+    #| No arguments
+    { example 'dbg' }.is("[example.raku:1234] ()\n");
+    #| A named argument
+    { example 'dbg(:5x)' }.is("[example.raku:1234] :x(5)\n");
+    #| Called as a method
+    { example '5.&dbg' }.is("[example.raku:1234] 5\n");
+    #| With a `for` modifier
+    { example 'dbg($_) for 5, 6' }.is("[example.raku:1234] 5\n[example.raku:1234] 6\n");
+    #| As a method with a `for` modifier
+    { example '.&dbg for 5, 6' }.is("[example.raku:1234] 5\n[example.raku:1234] 6\n");
+    #| In a block
+    { example '(5, 6).map({ dbg($_) }).eager' }.is("[example.raku:1234] 5\n[example.raku:1234] 6\n");
+    #| Passed to map, which calls it from a file of Rakudo
+    { example '(5, 6).map(&dbg).eager' }.is("[example.raku:1234] 5\n[example.raku:1234] 6\n");
+    #| In a hyper
+    { example '(5,)».&dbg' }.is("[example.raku:1234] 5\n");
+    #| In another thread
+    { example 'my $err = $*ERR; await start { my $*ERR = $err; dbg(5) }' }.is("[example.raku:1234] 5\n");
+    #| Imported from Print::Dbg
+    { example 'use Print::Dbg; dbg 5' }.is("[example.raku:1234] 5\n");
+
+    # In a program of its own, since a new thread writes to the real STDERR
+    my $program = 'use Print::Dbg; print await Promise.kept(4).then(&dbg).then({ "done" })';
+    my $proc    = run $*EXECUTABLE, '-I', $?FILE.IO.parent(3), '-e', $program, :out, :err;
+    #| Works without a caller too, as when Rakudo itself calls it in a new thread
+    { ($proc.out.slurp(:close), $proc.err.slurp(:close).starts-with('[unknown caller] Promise')) }.is.eqv(('done', True));
 }
+
+subtest 'Names variables, and only variables', {
+    plan 14;
+    my &body = { printed($_).subst(/^ '[' .*? '] '/).chomp };
+    my $n = 42;
+    #| Scalar
+    { body { dbg($n) } }.is('Int $n = 42');
+    #| Array
+    { body { dbg(my @a = 1, 2) } }.is('Array @a = [1, 2]');
+    #| Hash
+    { body { dbg(my %h = :1a) } }.is('Hash %h = {:a(1)}');
+    #| In a list
+    { body { dbg($n, 5) } }.is('(Int $n=42, 5)');
+    #| With a named argument
+    { body { dbg($n, :$n) } }.is('(42, :n(42))');
+    #| Anonymous scalar
+    { body { dbg($ = 1) } }.is('Int $ = 1');
+    #| Anonymous hash
+    { body { dbg(my %) } }.is('Hash % = {}');
+    #| A list as one of several values
+    { body { dbg((1, 2), 3) } }.is('((1, 2), 3)');
+    #| An array that is not in a variable
+    { body { dbg([1, 2]) } }.is('[1, 2]');
+    #| A string, told from a number
+    { body { dbg('5') } }.is('"5"');
+    #| A type object
+    { body { dbg(Array) } }.is('Array');
+    { body { dbg(Nil) } }.is('Nil');
+    my class Named { has $.name }
+    #| An object with a name of its own
+    { body { dbg(Named.new(:name<@bob>)) } }.is('Named.new(name => "\@bob")');
+    #| A junction, printed once
+    { body { dbg(1|2) } }.is('any(1, 2)');
+}
+
+# The value of the code, whose output is dropped
+sub quiet(&code) is raw { my $value; printed { $value := code; Nil }; $value }
+
+subtest 'Returns what it was given', {
+    plan 12;
+    #| So it can be put into an expression
+    { quiet { 1 + dbg(-5).abs } }.is(6);
+    my ($i, @a) = 1;
+    #| A variable that can still be changed
+    { quiet { dbg($i)++ }; $i }.is(2);
+    #| … also in a list
+    { quiet { dbg($i, 5)[0]++ }; $i }.is(3);
+    #| The same array
+    { quiet({ dbg(@a) }) =:= @a }.is.true;
+    #| A list for several values
+    { quiet { dbg(42, 5) } }.is.eqv((42, 5));
+    #| A pair
+    { quiet { dbg(a => 1) } }.is.eqv((a => 1));
+    #| An empty list for no arguments
+    { quiet { dbg() } }.is.eqv(());
+    #| A Seq that can still be read
+    { quiet { dbg((1..3).map(* + 1)) } }.is.eqv((2, 3, 4));
+    #| … even an endless one
+    { quiet({ dbg((1..∞).map(* + 1)) }).head(2) }.is.eqv((2, 3));
+    #| … or one among several values
+    { given quiet({ dbg((1, 2).map(* + 1), 5) })[0] { (.^name, .List) } }.is.eqv(('Seq', (2, 3)));
+    #| Mu
+    { quiet({ dbg(Mu) }) =:= Mu }.is.true;
+    #| A junction
+    { quiet { dbg(1|2) } }.is.isa(Junction);
+}
+
+subtest 'A Failure stays unhandled', {
+    plan 2;
+    my $failure := quiet { dbg(Failure.new('oops')) };
+    # (In this order, since .is.isa handles it)
+    { $failure.handled }.is(False);
+    { $failure }.is.isa(Failure);
+}
+
+my $out = '';
+{ my $*OUT = class { method print(*@a) { $out ~= @a.join } }.new;
+  quiet { dbg(1); dbg(1, 2) } }
+#| Prints nothing to STDOUT
+{ $out }.is('');

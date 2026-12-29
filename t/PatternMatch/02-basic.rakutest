@@ -1,50 +1,125 @@
-use Test;
+use _ <&choose>, :Test;
 
-use Pattern::Match;
+plan 6;
 
-plan 2;
-subtest "Handles basic patterns", {
-    my @users = [ { :name<Alice> },
-                  { :name<Bob>, :logged-in },
-                  { :name<Eve>, :logged-in, :dob(Date.new: now) } ];
-    my &matcher = {
-        choose -> :$logged-in!, :$name,
-                  :$dob! where .day-of-year ~~
-                         Date.new(now).day-of-year  { "birthday"   },
-               -> :$logged-in!, :$name              { "logged-in"  },
-               -> :$name                            { "logged-out" },
-               -> |                                 { 'default'    }}
-    my @results = @users.map: &matcher;
-    @results[0].&is: "logged-out", "Matches User 0";
-    @results[1].&is: "logged-in",  "Matches User 1";
-    @results[2].&is: "birthday",   "Matches User 2";
+subtest 'Runs the first branch that matches the topic', {
+    plan 2;
+    sub describe($_) {
+        choose -> 200, $body                         { "Got $body" },
+               -> 404, |                             { 'Not found' },
+               -> Int $status where 500..599, |      { "Server error $status" },
+               -> Int $status, |                     { "Status $status" },
+               -> :$name!, :$age! where * ≥ 18, *%   { "$name, an adult" },
+               -> :$name!, *%                        { $name },
+               -> $ (12 :$month, 25 :$day, |)        { 'Christmas' },
+               -> |                                  { 'Something else' }}
 
-    ok @users.pick(3).map(&matcher) ≡ <logged-out birthday logged-in>, "Order doen't effect the number of matches";
-    matcher('Tom').&is: 'default', 'Uses default case'; }
+    #| By literals, types, `where` clauses, names, attributes and a default
+    { ((200, 'text'), (404, ''), (503, ''), (302, ''), {:name<Ann>, :age(30)}, {:name<Bob>, :age(3)}, {:name<Eve>},
+       Date.new('2021-12-25'), Date.new('2021-12-26'), 'text').map(&describe) }.is.eqv:
+      ('Got text', 'Not found', 'Server error 503', 'Status 302', 'Ann, an adult', 'Bob', 'Eve',
+       'Christmas', 'Something else', 'Something else');
 
-subtest "Handles basic unreachable paterns & non-matches", {
-    my &matcher = { choose -> 400 { "bad-request" },
-                           -> 404 { "not-found"   } }
+    #| :on overrides the topic
+    { given 1 { choose :on(2), -> 1 { 'topic' }, -> 2 { 'on' } } }.is('on');
+}
 
-    (404, 400).map(&matcher).&is-deeply: <not-found bad-request>, "Valid matches work";
-    { matcher 418 }.&throws-like: X::PatternMatch::NoMatch,       "Non-matches throw correctly";
+# What the branch makes of the topic
+sub bound(Mu \topic, &branch) { choose :on(topic), &branch, -> | { 'no match' } }
 
-    throws-like { given 404 { choose -> Int $status-code { $status-code },
-                                     -> 404              { 'not-found'    }}},
-                X::PatternMatch::Unreachable,
-                "Basic unreachable errors throw";
+subtest "The topic's elements become the arguments", {
+    plan 21;
+    #| Not one argument, for a list
+    { bound (1, 2), -> @list { @list } }.is('no match');
+    #| All in a slurpy
+    { bound (1, 2), -> *@list { @list } }.is.eqv([1, 2]);
+    #| Array
+    { bound [1, 2], -> $a, $b { "$a $b" } }.is('1 2');
+    #| Seq, which can be read only once
+    { bound (1, 2).map(* + 1), -> $a, $b { "$a $b" } }.is('2 3');
+    #| Range
+    { bound 1..3, -> $a, $b, $c { "$a $b $c" } }.is('1 2 3');
+    #| Nested list
+    { bound ((1, 2), 3), -> ($a, $b), $c { "$a $b $c" } }.is('1 2 3');
+    #| Empty list
+    { bound (), -> { 'no arguments' } }.is('no arguments');
+    #| Capture
+    { bound \(1, :2b), -> $a, :$b { "$a $b" } }.is('1 2');
 
-    throws-like { given 404, 88 {  choose -> Int $status-code, Int $user-id { $status-code },
-                                          -> 404, Int $user-id              { 'not-found'    }}},
-                X::PatternMatch::Unreachable,
-                "Unreachable error 2 throw";
+    #| A Pair is a named argument
+    { bound (:1a), -> :$a { "a=$a" } }.is('a=1');
+    #| … in a list too
+    { bound (1, :2b), -> $a, :$b { "$a $b" } }.is('1 2');
+    #| … and so is each element of a hash
+    { bound {:1a, :2b}, -> :$a, :$b { "$a $b" } }.is('1 2');
+    #| A name that the branch doesn't accept
+    { bound {:1a, :2b}, -> :$a { $a } }.is('no match');
+    #| … unless it has a *%
+    { bound {:1a, :2b}, -> :$a, *% { $a } }.is(1);
+    #| An optional name may be missing
+    { bound {}, -> :$a { 'match' } }.is('match');
+    #| … and a required one may not
+    { bound {}, -> :$a! { 'match' } }.is('no match');
 
-    given 404 { (choose -> 500 { 'OK'},
-                        -> 404 { 'not-found' }).&is: 'not-found',
-                                                     "Different literals don't shaddow each other" }
+    #| An endless Range is one argument
+    { bound 1..*, -> Range $r { $r[2] } }.is(3);
+    #| … as is any other lazy list
+    { bound (1..*).map(* + 1), -> @a { @a[1] } }.is(3);
+    #| … a type object
+    { bound Int, -> Int:U $ { 'type' } }.is('type');
+    #| … what isn't even an Any
+    { bound Mu.new, -> Mu $ { 'Mu' } }.is('Mu');
+    my class Cached { has %.cache; has $.name }
+    #| … and an object, though it has a method .cache as lists do
+    { bound Cached.new(:name<x>), -> Cached $ (:$name, |) { $name } }.is('x');
 
-    todo "Introspection based on where clauses NYI";
-    throws-like { given 404 { choose -> $ where 400..500 { 'client-error' },
-                                     -> 404              { 'not-found'    }}},
-                X::PatternMatch::Unreachable,
-                "Handles more complex signature shadowing"; }
+    #| Each value of a Junction is matched by itself
+    { (choose :on(1|2), -> 1 { 'one' }, -> 2 { 'two' }).raku }.is('any("one", "two")');
+}
+
+subtest 'An exception while matching counts as no match', {
+    plan 2;
+    #| In a `where` clause
+    { bound 5, -> $ where { die 'oops' } { 'match' } }.is('no match');
+    #| In a destructuring, here of a number into two parts
+    { bound 5, -> $ ($a, $b) { 'match' } }.is('no match');
+}
+
+subtest 'Returns what the branch returns', {
+    plan 3;
+    { bound 1, -> 1 { False } }.is.eqv(False);
+    { bound 1, -> 1 { Nil } }.is.eqv(Nil);
+    { bound 1, -> 1 { () } }.is.eqv(());
+}
+
+subtest 'What happens in a branch reaches the caller', {
+    plan 4;
+    #| An exception is not taken for a branch that doesn't match
+    { bound 1, -> 1 { die X::NYI.new: :feature<this> } }.is.throws(X::NYI);
+    #| Nor is a NoMatch from another `choose` in the branch
+    { bound 1, -> 1 { choose :on(2), -> 3 { } } }.is.throws(X::PatternMatch::NoMatch, :capture(\(2)));
+
+    my @kept;
+    for 1..3 { choose -> 2 { next }, -> | { }; @kept.push: $_ }
+    #| `next` moves the caller's loop on
+    { @kept }.is.eqv([1, 3]);
+
+    sub returns-early { choose :on(1), -> 1 { return 'early' }; 'late' }
+    #| `return` leaves the caller's sub
+    { returns-early }.is('early');
+}
+
+subtest 'Errors', {
+    plan 3;
+    my @branches = -> 400 { }, -> $, 404 { };
+    #| Without a match, the error has the arguments and all the branches
+    { choose :on((2, 3).map(* + 1)), |@branches }.is.throws: X::PatternMatch::NoMatch,
+        :capture(\(3, 4)), :branches({ .elems == 2 && .[0] === @branches[0] && .[1] === @branches[1] });
+    #| A branch that is no block
+    { choose :on(1), -> 1 { }, 42 }.is.throws(X::TypeCheck, :operation<&choose>, :got(42));
+
+    my $ran = False;
+    try choose :on(1), -> 1 { $ran = True }, -> Int $ { }, -> Int $ { };
+    #| No branch runs if another one is unreachable
+    { $ran }.is(False);
+}

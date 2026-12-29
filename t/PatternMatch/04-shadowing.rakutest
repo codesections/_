@@ -1,0 +1,91 @@
+use _ <&choose>, :Test;
+
+plan 3;
+
+#| Whether &choose refuses to run these branches, because one of them can never be reached
+sub refuses(*@branches) {
+    try { choose :on(\(|(0 xx 9), :none)), |@branches }
+    $! ~~ X::PatternMatch::Unreachable
+}
+
+subtest 'Refuses a branch that a prior one shadows', {
+    plan 9;
+    #| By a default
+    { refuses -> | { }, -> 404 { } }.is.true;
+    #| By the same literal
+    { refuses -> 'a' { }, -> 'a' { } }.is.true;
+    #| By its type
+    { refuses -> Int $ { }, -> Int $ where 5 { } }.is.true;
+    #| By a role that its type does
+    { refuses -> Numeric $ { }, -> Int $ { } }.is.true;
+    #| By a branch that is not the one directly before it
+    { refuses -> Int $ { }, -> Str $ { }, -> 5 { } }.is.true;
+    #| By an optional positional
+    { refuses -> $a, $b? { }, -> $a { } }.is.true;
+    #| By an optional name
+    { refuses -> :$a { }, -> :$a! { } }.is.true;
+    #| By a slurpy list
+    { refuses -> *@a { }, -> $a, $b { } }.is.true;
+    #| By a slurpy hash
+    { refuses -> *%h { }, -> :$a! { } }.is.true;
+}
+
+my (&prior, &shadowed) = -> Int $ { }, -> 5 { };
+#| The error says which branch shadows which
+{ choose :on('a'), -> Str $ { }, &prior, &shadowed }.is.throws: X::PatternMatch::Unreachable,
+    :prior(* === &prior.signature), :shadowed(* === &shadowed.signature);
+
+# A wrong error here would make a correct program unusable.  Each of these topics gets to the second branch.
+subtest 'Runs a branch that only looks shadowed', {
+    plan 22;
+    #| After another literal
+    { choose :on(-2), -> -1 { 1 }, -> -2 { 2 } }.is(2);
+    #| After a literal of its type
+    { choose :on(7), -> 0 { 1 }, -> Int $ { 2 } }.is(2);
+    #| After a `where` clause that accepts even the type object
+    { choose :on('q'), -> Str $ where *.chars == 0 { 1 }, -> Str $ { 2 } }.is(2);
+    #| After a capture with a `where` clause
+    { choose :on((1, 2)), -> |c where c.elems > 2 { 1 }, -> $a, $b { 2 } }.is(2);
+    #| After a capture with a sub-signature
+    { choose :on((1,)), -> | ($a, $b) { 1 }, -> $a { 2 } }.is(2);
+    #| After a destructuring whose parts are optional
+    { choose :on(5), -> $ (:$month, |) { 1 }, -> $ { 2 } }.is(2);
+
+    #| After another type, for the second argument
+    { choose :on((5, 6)), -> Int $, Str $ { 1 }, -> 5, 6 { 2 } }.is(2);
+    #| After its type object
+    { choose :on(5), -> Int:U $ { 1 }, -> Int:D $ { 2 } }.is(2);
+    #| A coercion, after its type
+    { choose :on('5'), -> Int $ { 1 }, -> Int() $ { 2 } }.is(2);
+    #| After a coercion that fails
+    { choose :on(X::AdHoc.new), -> Int() $ { 1 }, -> Exception $ { 2 } }.is(2);
+    my role Shape { }
+    my class Square does Shape { }
+    #| A role, after a class that not all who do the role inherit from
+    { choose :on(Square.new), -> Cool $ { 1 }, -> Shape $ { 2 } }.is(2);
+    #| After a parameter that needs a variable
+    { choose :on(7), -> $ is rw { 1 }, -> $ { 2 } }.is(2);
+    my multi of-int(Int $) { 1 }
+    #| After a multi, whose own signature seems to accept everything
+    { choose :on('a'), &of-int, -> Str $ { 2 } }.is(2);
+
+    #| After fewer positionals
+    { choose :on((1, 2)), -> $a { 1 }, -> $a, $b { 2 } }.is(2);
+    #| After more positionals than it needs
+    { choose :on((1,)), -> $a, $b { 1 }, -> $a, $b? { 2 } }.is(2);
+    #| … or than its slurpy needs
+    { choose :on((1,)), -> $a, $b { 1 }, -> $a, *@b { 2 } }.is(2);
+    #| A slurpy, after an optional positional with a type
+    { choose :on('a'), -> Int $? { 1 }, -> *@ { 2 } }.is(2);
+    #| A slurpy, after as many optional positionals as the topic lacks
+    { choose :on((1, 2, 3, 4)), -> $a, $b?, $c? { 1 }, -> Int $a, *@b { 2 } }.is(2);
+
+    #| After more names
+    { choose :on((:1a)), -> :$a!, :$b! { 1 }, -> :$a! { 2 } }.is(2);
+    #| After another name
+    { choose :on((:1b)), -> :$a { 1 }, -> :$b { 2 } }.is(2);
+    #| After a name that is only one of its parameter's
+    { choose :on((:1b)), -> :$a! { 1 }, -> :a(:$b)! { 2 } }.is(2);
+    #| After the same name without the others that it takes
+    { choose :on((:1x, :2y)), -> :$x, *@ { 1 }, -> :$x!, | { 2 } }.is(2);
+}
