@@ -1,39 +1,51 @@
 use _ <&choose>, :Test;
 
 # Rakudo may optimize away a $_ that the code doesn't mention, and &choose would then match an outer one.
-# So no case here mentions $_, and the $_ around each of them has another value.
-plan 3;
-
+# So no case here mentions $_, and a failure shows 'outer', the $_ around them all, in place of 404.
 $_ = 'outer';
-my %got;
-for 404                   { %got<for>      = choose -> 404 { 'found' }, -> | { 'other' } }
-given 404                 { %got<given>    = choose -> 404 { 'found' }, -> | { 'other' } }
-with 404                  { %got<with>     = choose -> 404 { 'found' }, -> | { 'other' } }
-%got<map>      = (404,).map({ choose -> 404 { 'found' }, -> | { 'other' } }).head;
-%got<modifier> = (choose -> 404 { 'found' }, -> | { 'other' } given 404);
-given 404 { for 1 -> $n   { %got<nested>   = choose -> 404 { 'found' }, -> | { 'other' } }}
-sub param($_)             { choose -> 404 { 'found' }, -> | { 'other' } }
-%got<param>    = param 404;
-sub own-topic             { choose -> 404 { 'leaked' }, -> | { 'found' } }
-given 404                 { %got<own-topic> = own-topic }
 
-#| Finds the topic of the code that calls it
-{; %got }.is.eqv: %(<for given with map modifier nested param own-topic>.map(* => 'found'));
+plan 12;
 
-my @branches = -> 404 { 'found' }, -> | { 'other' };
-#| … or, where it can't (branches from elsewhere, before Rakudo 2026.09), throws rather than match another value
-{ my $got; try for 404 { $got = choose |@branches }; $got // 'threw' }.isn't('other');
+#| In a `for` loop, choose matches the loop's topic
+{ my $got; for 404 { $got = choose -> $seen { $seen } }; $got }.is(404);
+#| In a `given`, choose matches its topic
+{ given 404 { choose -> $seen { $seen } } }.is(404);
+#| In a `with`, choose matches its topic
+{ my $got; with 404 { $got = choose -> $seen { $seen } }; $got }.is(404);
+#| Before a `given` modifier, choose matches its topic
+{ (choose -> $seen { $seen } given 404) }.is(404);
+#| In a block passed to map, choose matches the element
+{ (404,).map({ choose -> $seen { $seen } }) }.is(404);
+#| In a loop with a named variable, choose matches the topic around the loop
+{ given 404 { do for 1 -> $n { choose -> $seen { $seen } } } }.is(404);
+sub with-topic($_) { choose -> $seen { $seen } }
+#| In a sub with the parameter $_, choose matches the argument
+{ with-topic 404 }.is(404);
+sub without-topic  { choose -> $seen { $seen } }
+#| In a sub that sets no topic, choose doesn't match the caller's
+{ given 404 { without-topic } }.is.eqv(Any);
 
-# In a program of its own, since the `use` above has already changed how this one compiles
+my @branches = -> $seen { $seen };
+my $expected = $*RAKU.compiler.version before v2026.09 ?? 'threw' !! 404;
+#| With its branches in an array, choose matches the loop's topic (before Rakudo 2026.09, it throws)
+{ my $got = 'threw'; try { for 404 { $got = choose |@branches } }; $got }.is($expected);
+
+# In a program of its own, since the `use` above has already changed how this file compiles
 my $program = q:to/§end/;
     need Pattern::Match;
     use UsesChoose;
-    print UsesChoose::names;
+    $_ = 'outer';
+    say UsesChoose::topic-of-for;
     import Pattern::Match;
-    for 404 { print choose :on($_), -> 404 { ' on' }, -> | { ' -' } }
+    for 404 { say choose :on($_), -> $seen { $seen } }
     BEGIN Pattern::Match::keep-topics;
-    for 404 { print choose -> 404 { ' kept' }, -> | { ' -' } }
+    for 404 { say choose -> $seen { $seen } }
     §end
 my @lib = ($?FILE.IO.sibling('lib'), $?FILE.IO.parent(3)).map({ "-I$_" });
-#| Finds it in a precompiled module and, after `need` and `import`, with :on($_) or keep-topics
-{ run($*EXECUTABLE, |@lib, '-e', $program, :out).out.slurp(:close) }.is('bad lost on kept');
+my ($in-module, $with-on, $kept) = run($*EXECUTABLE, |@lib, '-e', $program, :out).out.slurp(:close).lines;
+#| In a precompiled module, choose matches the loop's topic
+{ $in-module }.is(404);
+#| After `need` and `import`, choose matches the topic passed with :on($_)
+{ $with-on }.is(404);
+#| After `need`, `import` and keep-topics, choose matches the loop's topic
+{ $kept }.is(404);

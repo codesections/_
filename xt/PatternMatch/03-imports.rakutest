@@ -1,48 +1,47 @@
 use _ :Test;
 
 # Each way of importing &choose gets a program of its own, because loading it changes how the rest compiles.
-# No case mentions $_, since that alone would keep Rakudo from optimizing it away.
+# In every case, `choose` should see the topic 404.  No case mentions $_, since that alone would keep Rakudo from
+# optimizing it away.
 my $cases = q:to/§end/;
-    my %got;
-    given 404            { %got<given>        = choose -> 404 { 'found' }, -> | { 'default' } }
-    %got<do-given>     = do given 404 { choose -> 404 { 'found' }, -> | { 'default' } };
-    given 404            { %got<parens>       = (choose -> 404 { 'found' }, -> | { 'default' }).Str }
-    for 404              { %got<for>          = choose -> 404 { 'found' }, -> | { 'default' } }
-    with 404             { %got<with>         = choose -> 404 { 'found' }, -> | { 'default' } }
-    %got<map>          = (404,).map({ choose -> 404 { 'found' }, -> | { 'default' } }).head;
-    %got<modifier>     = (choose -> 404 { 'found' }, -> | { 'default' } given 404);
-    given 404 { if True  { %got<nested-if>    = choose -> 404 { 'found' }, -> | { 'default' } }}
-    given 404 { for 1 -> $n { %got<nested-for> = choose -> 404 { 'found' }, -> | { 'default' } }}
-    given 404            { %got<try>          = try choose -> 404 { 'found' }, -> | { 'default' } }
-    given 404            { %got<closure>      = (-> $n { choose -> 404 { 'found' }, -> | { 'default' } })(1) }
-    given 1 { given 404  { %got<inner-given>  = choose -> 404 { 'found' }, -> | { 'default' } }}
-    sub param($_)        { choose -> 404 { 'found' }, -> | { 'default' } }
-    %got<sub-param>    = param 404;
-    sub assigned         { $_ = 404; choose -> 404 { 'found' }, -> | { 'default' } }
-    %got<sub-assigned> = assigned;
-    sub own-topic        { choose -> 404 { 'leaked' }, -> | { 'found' } }
-    given 404            { %got<own-topic>    = own-topic }
-    say %got.elems, ' cases';
-    say "{.key}: {.value}" for %got.sort.grep(*.value ne 'found');
+    my %seen;
+    given 404               { %seen<given>        = choose -> $seen { $seen } }
+    %seen<do-given>         = do given 404 { choose -> $seen { $seen } };
+    given 404               { %seen<parens>       = (choose -> $seen { $seen }).Int }
+    for 404                 { %seen<for>          = choose -> $seen { $seen } }
+    with 404                { %seen<with>         = choose -> $seen { $seen } }
+    %seen<map>              = (404,).map({ choose -> $seen { $seen } }).head;
+    %seen<modifier>         = (choose -> $seen { $seen } given 404);
+    given 404 { if True     { %seen<nested-if>    = choose -> $seen { $seen } }}
+    given 404 { for 1 -> $n { %seen<nested-for>   = choose -> $seen { $seen } }}
+    given 404               { %seen<try>          = try choose -> $seen { $seen } }
+    given 404               { %seen<closure>      = (-> $n { choose -> $seen { $seen } })(1) }
+    given 1 { given 404     { %seen<inner-given>  = choose -> $seen { $seen } }}
+    sub param($_)           { choose -> $seen { $seen } }
+    %seen<sub-param>        = param 404;
+    sub assigned            { $_ = 404; choose -> $seen { $seen } }
+    %seen<sub-assigned>     = assigned;
+    sub own-topic           { choose -> 404 { "the caller's topic" }, -> | { 404 } }
+    given 404               { %seen<own-topic>    = own-topic }
+    say "in {.key}, choose saw {.value.raku}" for %seen.sort.grep(*.value !eqv 404);
+    say "tried %seen.elems() cases";
     §end
 
 plan 5;
 sub output-of-program($code) {
     run($*EXECUTABLE, "-I$?FILE.IO.parent(3)", '-e', $code, :out).out.slurp(:close) }
 
-#| The topic is found after `use Pattern::Match`
-{ output-of-program "use Pattern::Match; $cases" }.is("15 cases\n");
-#| … after `use _ <&choose>`
-{ output-of-program "use _ <&choose>; $cases" }.is("15 cases\n");
-#| … and after `use _`
-{ output-of-program "use _; $cases" }.is("15 cases\n");
+for 'use Pattern::Match', 'use _ <&choose>', 'use _' -> $import {
+    { output-of-program "$import; $cases" }.is.described("After `$import`, choose sees each kind of topic")
+                                           .eq("tried 15 cases\n") }
 
 # Whether the $_ of a block that doesn't mention it is still there tells whether it was optimized away
 my $optimized = 'sub topic { CALLER::LEXICAL::<$_> }; for 404 { print topic() // "optimized away" }';
-#| A file that never mentions the function stays optimized
+#| `use Pattern::Match` leaves a file that never mentions the function optimized
 { output-of-program "use Pattern::Match; $optimized" }.is('optimized away');
-# (Before 2026.09, the setting had no effect; there, only a branch written in place keeps the $_ alive)
-skip 'This Rakudo optimizes all the same', 1 if $*RAKU.compiler.version before v2026.09;
-#| … and one that does is not (or the test above would prove nothing)
-{ output-of-program "use Pattern::Match; $optimized # choose" }.is('404')
-    if $*RAKU.compiler.version !before v2026.09;
+if $*RAKU.compiler.version before v2026.09 {
+    skip 'The setting has no effect on this Rakudo: only a branch written in place keeps the $_ alive' }
+else {
+    # (Without this, the test above could pass and prove nothing)
+    #| `use Pattern::Match` keeps the $_ in a file that mentions the function
+    { output-of-program "use Pattern::Match; $optimized # choose" }.is('404') }

@@ -12,10 +12,11 @@ subset Figure of Shape;
 my $seed = %*ENV<LOWBAR_SEED> // (^10⁹).pick;
 srand $seed.Int;
 
-my @required = '$', '$', 'Mu $', 'Any $', 'Cool $', 'Int $', 'Int $', 'Int:D $', 'Int:U $', 'int $', 'Str $', 'Numeric $',
-               'Regex $', 'Shape $', 'Square $', 'Figure $', 'Even $', 'IO() $', '$ is rw', '5', '5', '6', '"a"',
-               '"5"', '1.5', '$ where 5', 'Int $ where * > 5', '@', 'Int @', 'Positional $', '%', '&', '$ ($)', '$ ($?, $?)',
-               '$ (:side($), |)';
+# (What stands here twice is chosen twice as often)
+my @required = '$', '$', 'Mu $', 'Any $', 'Cool $', 'Int $', 'Int $', 'Int:D $', 'Int:U $', 'int $', 'Str $',
+               'Numeric $', 'Regex $', 'Shape $', 'Square $', 'Figure $', 'Even $', 'IO() $', '$ is rw',
+               '5', '5', '6', '"a"', '"5"', '1.5', '$ where 5', 'Int $ where * > 5',
+               '@', 'Int @', 'Positional $', '%', '&', '$ ($)', '$ ($?, $?)', '$ (:side($), |)';
 my @optional = '$?', '$?', 'Int $?', 'Any $?', '$ = 1', '::T $, T $';
 my @named    = ':$x', ':$x!', 'Int :$x', 'Int :$x!', '5 :$x!', ':$x where 5', ':$x ($?)', ':x(:$y)', ':x(:$y)!',
                ':$y', ':$y!', 'Int :$y', ':@y', ':$x!, :$y!', ':$x, Int :$y';
@@ -24,8 +25,9 @@ my @rest     = '*@', '+@', '**@', '*@ where .elems > 1', '*%', '*@, *%', '*% whe
 sub random-signature { (|@required.roll((0, 1, 1, 2).pick), |@optional.roll((0, 0, 1).pick),
                         |@named.roll(2.rand.Int), |@rest.roll(2.rand.Int)).join(', ') }
 
-my @values = 5, 5, 6, 7, 2⁷⁰, 1.5, 'a', '5', <5>, Int, Str, Any, Mu, Square.new, Square, Alien.new, X::AdHoc.new, Date.today,
-             /a/, &say, (1, 2), (5,), (), [1, 2], Array[Int].new(1), {:5x}, :5x.Pair, 1 .. 3, Nil;
+my @values = 5, 5, 6, 7, 2⁷⁰, 1.5, 'a', '5', <5>, Int, Str, Any, Mu, Nil,
+             Square.new, Square, Alien.new, X::AdHoc.new, Date.today, /a/, &say,
+             (1, 2), (5,), (), [1, 2], Array[Int].new(1), {:5x}, :5x.Pair, 1 .. 3;
 sub random-topic { Capture.new: :list(@values.roll((0, 1, 1, 2, 3).pick)),
                                 :hash(<x y z>.pick((0, 0, 1, 2).pick).map({ $_ => @values.pick }).Hash) }
 
@@ -36,16 +38,14 @@ my @branches   = branches;
 my @topics     = random-topic() xx 250;
 my @accepted   = @branches.map: -> &fn { (^@topics).grep({ quietly try &fn.cando(@topics[$_]) }).Set }
 
-my ($shadowed, @wrong);
-for ^@branches X ^@branches -> ($prior, $cur) {
-    try choose :on(\(|(0 xx 9), :none)), @branches[$prior], @branches[$cur];
+my ($refused, @wrong);
+for ^@branches X ^@branches -> ($prior, $later) {
+    try choose :on(\(|(0 xx 9), :none)), @branches[$prior], @branches[$later];   # (a topic that few accept)
     next unless $! ~~ X::PatternMatch::Unreachable;
-    $shadowed++;
-    with (@accepted[$cur] (-) @accepted[$prior]).keys.head {
-        @wrong.push: "(@signatures[$prior]) doesn't shadow (@signatures[$cur]): @topics[$_].raku()" }}
+    $refused++;
+    with (@accepted[$later] ∖ @accepted[$prior]).keys.head {
+        @wrong.push: "(@signatures[$later]) can be reached after (@signatures[$prior]), by @topics[$_].raku()" }}
 
-#| Many random signatures shadow another (or the next test would prove little)
-{ $shadowed }.is.cmp('>', 20);
-#| No branch called unreachable accepts a topic that the prior one rejects
-{ @wrong.head(3).join("\n") }.is('');
-diag "To repeat this, set LOWBAR_SEED=$seed" if @wrong || $shadowed ≤ 20;
+# (Without this, the test after it could pass and prove nothing)
+{ $refused }.is.described("choose refuses many pairs of random signatures (LOWBAR_SEED=$seed)").cmp('>', 20);
+{ @wrong.head(3).join("\n") }.is.described("choose refuses no reachable branch (LOWBAR_SEED=$seed)").eq('');
