@@ -7,112 +7,85 @@ sub MAIN(*@paths,                              #= run only these files, and thos
          Str  :$language = '6.d',              #= the version of Raku to run them as: 6.d or 6.e.PREVIEW
         ) {
     my $root  = $?FILE.IO.parent(2);
-    my @tests = (@paths || <t xt>.map({ $root.add($_) })).map(&test-files).flat.unique(:as(*.Str)).sort;
-    my @eval  = '-e', "use v$language; use MONKEY-SEE-NO-EVAL;"
-                      ~ 'my $file = @*ARGS.shift; EVAL $file.IO.slurp, filename => $file' if $language ne '6.d';
-    my %env   = |%*ENV, LOWBAR_TEST_JOBS => $jobs max 1;    # for a test that itself starts many processes
+    my @tests = (@paths || <t xt>.map({ $root.add($_) })).map({
+        # A mistyped path must not look like a run in which all went well
+        |test-files($_) || do { note "No test files: $_"; exit 2 }}).unique.sort;
+    my @raku  = $*EXECUTABLE, "-I$root", |('-e', "use v$language; EVALFILE @*ARGS.shift" if $language ne '6.d');
+    %*ENV<LOWBAR_TEST_JOBS> = $jobs;           # for a test that itself starts many processes
+    $*OUT.out-buffer = 0;                      # so that a run that is cut short has shown what it found
+    $*OUT.encoding('utf8-c8');                 # so that invalid UTF-8 in what a test printed stays as it was
 
     # A person at a terminal also gets a red FAILED and a line that says how far the run is
     my $live = $*OUT.t && !%*ENV<NO_COLOR> && !$*DISTRO.is-win;
-    my ($red, $plain, $clear) = $live ?? ("\e[31m", "\e[0m", "\r\e[K") !! '' xx 3;
-    $*OUT.out-buffer = 0;                      # so that a run that is cut short has shown what it found
+    my ($FAILED, $clear) = $live ?? ("\e[31mFAILED\e[0m", "\r\e[K") !! ('FAILED', '');
 
-    my (%seconds, @failed, %shown);
-    for @tests.race(:1batch, :degree($jobs max 1))
-              .map({ .relative => result-of($_, :$root, :@eval, :%env, :$timeout) })
-        -> (:key($test), :value((:@faults, :$details, :$seconds))) {
+    my (%seconds, @passed, %shown);
+    for @tests.race(:1batch, :degree($jobs)).map({ $_ => result-of($_, :@raku, :$timeout) })
+        -> (:key($test), :value((:$passed, :$ending, :$details, :$seconds))) {
         %seconds{$test} = $seconds;
         print $clear;
-        if @faults {
-            @failed.push($test);
-            say "{$red}FAILED$plain $test: @faults.join(', ')";
-            say (%shown{$details} ?? "as in %shown{$details}" !! $details).indent(2) if $details;
-            %shown{$details} //= $test if $details.starts-with('===SORRY!===') }   # one cause, in what they load
+        if $passed { @passed.push($test) }
+        else {
+            say "$FAILED $test: $ending";
+            my $first = %shown{$details} //= $test;           # (an error in a module fails all that load it)
+            say ($first eq $test ?? $details !! "as in $first").indent(2) if $details }
         # (They start in the order of @tests, so the first one without a result has run the longest)
-        my $oldest = @tests».relative.first({ %seconds{$_}:!exists });
+        my $oldest = @tests.first({ %seconds{$_}:!exists });
         print "{+%seconds} of {+@tests} done, waiting for $oldest" if $live && $oldest }
 
-    my $passed  = %seconds - @failed;
-    my @slowest = %seconds.sort(-*.value).head(3).map({ "{.key} {.value.round} s" }) if @tests > 3;
-    say "$passed of {+@tests} test files passed", |(" (slowest: @slowest.join(', '))" if @slowest);
-    if $passed < @tests {
-        my @options = |("--language=$language" if @eval), |("--timeout=$timeout" if $timeout ≠ 600);
-        say "Run the failed again: raku $*PROGRAM-NAME {(|@options, |@failed.sort).join(' ')}";
+    my @slowest = %seconds.sort(-*.value).head(3).map({ "{.key} {.value.round} s" });
+    say "{+@passed} of {+@tests} test files passed (slowest: @slowest.join(', '))";
+    if @tests.grep(none @passed) -> @failed {
+        say "Run the failed again: raku $*PROGRAM-NAME --language=$language --timeout=$timeout @failed[]";
         exit 1 }
 }
 
-#| The test files in a directory and those below it, or the one file.  To find none is an error: a mistyped
-#| path must not look like a run in which all went well.
-sub test-files(IO() $path) {
-    my sub search(IO::Path $_) { .d ?? .dir.map(&search).flat !! |($_ if .extension eq 'rakutest') }
-    given $path.e ?? search($path.absolute.IO).List !! () {
-        $_ or do { note "No test files: $path"; exit 2 }}}
+#| The test files in a directory and those below it, or the one file
+sub test-files(IO() $_) { .d ?? |.dir.map(&test-files) !! |(.relative if .e && .extension eq 'rakutest') }
 
-#| What came of one test file.  (Not with `run`, which holds a thread while it waits: many can wait for each other)
-sub result-of(IO::Path $test, :$root, :@eval, :%env, :$timeout) {
-    my $child = Proc::Async.new: $*EXECUTABLE, "-I$root", |@eval, $test;
-    my ($out, $err, $too-much) = Buf.new, Buf.new, Promise.new;
-    # (To go on reading and drop the rest would not do: that too takes gigabytes of memory in a minute)
-    my sub collect($part, :$in) { if $in.bytes < 3_000_000 { $in.append($part) } else { try $too-much.keep }}
-    $child.stdout(:bin).tap({ collect $_, :in($out) });
-    $child.stderr(:bin).tap({ collect $_, :in($err) });
-    my ($start, $end) = now, $child.start(:cwd($root), :ENV(%env));
-    await Promise.anyof($end, $too-much, Promise.in($timeout));
-    my $proc = $end ?? $end.result !! Nil;
+#| What came of one test file.  (`run` would hold a thread while it waits, and many can wait for each other)
+sub result-of($test, :@raku, :$timeout) {
+    my $child = Proc::Async.new: |@raku, $test, :enc<utf8-c8>;
+    my ($out, $err, $start, $proc) = '', '', now;
+    react { whenever $child.stdout        { $out ~= $_; done if $out.chars > 3_000_000 }
+            whenever $child.stderr        { $err ~= $_; done if $err.chars > 3_000_000 }
+            whenever $child.start         { $proc = $_; done }
+            whenever Promise.in($timeout) { done }}
     $child.kill(9) without $proc;              # (and no waiting: what it started can hold its output open)
-    my @out    = lines-of($out);
-    my @faults = faults(@out, $proc, :too-much(?$too-much));
-    %(:@faults, :details(@faults ?? details(@out, lines-of($err)) !! ''), :seconds(now - $start))
+    my $seconds = now - $start;
+
+    # The exit status alone does not tell if something in the file called `exit`.  (Subtests are indented)
+    my @out      = $out.lines;
+    my @planned  = @out.map({ +$0 if /^ '1..' (\d+) \s* $/ });
+    my @ran      = @out.map({ +$0 if /^ ['not ']? 'ok ' (\d+) ' - '/ });
+    my @failed   = @out.grep(/^ 'not ok ' <!before .* \h '# TODO'>/);        # (it writes a # in a name as \#)
+    my $complete = @ran ?? @planned eqv [+@ran] && @ran eqv [1..+@ran] !! ?@out.grep(/^ '1..0 # Skip'/);
+
+    my $ending = !$proc.defined ?? "stopped after {$seconds.round} s and {$out.chars + $err.chars} characters"
+              !! $proc.signal   ?? "killed by signal {$proc.signal}"
+              !!                   "exit status {$proc.exitcode}";
+    %(:passed($proc && $complete && !@failed), :$seconds, :details(details(@out, $err.lines)),
+      :ending("planned {@planned || 'nothing'}, ran {+@ran}, failed {+@failed}, $ending"))
 }
 
-#| Why a file has not passed: the exit status alone does not tell if something in the file called `exit`
-sub faults(@out, $proc, :$too-much) {
-    my @results = @out.grep(/^ ['not ']? 'ok ' \d+ [' - ' | \s* $]/);   # (subtests are indented)
-    my @numbers = @results.map(*.comb(/\d+/).head.Int);
-    my $failed  = +@results.grep(&is-failure);
-    my $plan    = @out.map(*.match: /^ '1..' $<count>=\d+ [\h* '#' \h* $<skip>=[:i skip] .*]? \s* $/).first(?*);
-    |($too-much                            ?? 'stopped, since it printed more than 3 MB'
-      !! !$proc.defined                    ?? 'still running at the --timeout'
-      !! $proc.signal                      ?? "killed by signal {$proc.signal}"
-      !! $proc.exitcode && !$failed        ?? "exit status {$proc.exitcode}" !! Empty),
-    |("$failed of {+@results} failed"      if $failed),
-    |(!$plan                               ?? 'no plan'
-      !! "@numbers[]" ne "{1..$plan<count>}" ?? "planned $plan<count>, ran {+@results}"
-      !! !@numbers && !$plan<skip>         ?? 'nothing tested' !! Empty)
-}
-
-#| (Test writes a # in the name of a test as \#)
-sub is-failure(Str $line) { ?$line.match(/^ \h* 'not ok ' \d <!before .* \h '# TODO'>/) }
-
-#| What to show of a file that failed: its failures, or else the error that kept it from compiling, or else
-#| the end of its output
+#| What to show of a file that failed: its failures, or else the last that it printed, and its errors
 sub details(@out, @err) {
-    my @lines  = @err.map(&shortened).grep: none /^ \h* '# You failed ' \d/,             # (a subtest says so)
-                                                 /^ \h* '#'? \h+ 'in ' .* 'core' . 'sources'/;   # Rakudo's own
-    my @starts = @lines.grep(/^ \h* '# Failed test '/, :k);
-    my $sorry  = @lines.first(*.starts-with('===SORRY!==='), :k, :end);    # the innermost of nested errors
-    my @shown  = do if @starts { failures(@lines, @starts) }
-                 elsif @out.grep(&is-failure) -> @not-ok { cut (|@not-ok.map(&shortened), |@lines), 25 }
-                 elsif !@out && $sorry.defined { @lines[$sorry .. *].join("\n").split(/\n\n 'at '/).head }
-                 else { |@out.tail(10).map(&shortened), |@lines.tail(20) }
-    @shown.join("\n").trim-trailing.subst($*CWD ~ $*SPEC.dir-sep, :g)
-}
-
-#| Each failure as "file:line: name", with what Test says below that; of all but the first ten only the name.
-#| The last is whole again, since the file may have died after it.  (A subtest follows the tests in it)
-sub failures(@lines, @starts) {
-    my @parts = (0, |@starts, +@lines).rotor(2 => -1).map: -> ($from, $to) {
-        cut(@lines[$from ..^ $to], 12).join("\n").subst:
-            /^ (\h*) "# Failed test " ["'" (\N*) "'" \n \h* '# ']? 'at ' (\N+) ' line ' (\d+)/,
-            { "$0$2:$3: {$1 // '(no name)'}" } };
-    cut @parts.kv.map(-> $i, $_ { $i ≤ 10 || $i == @parts.end ?? $_ !! .lines.head }).grep(?*), 50
+    my $errors = @err.join("\n");
+    # An error in a module comes inside one for each file that loads it: only the innermost says something
+    $errors = $errors.split("\n\nat ").head.split('===SORRY!=== ').tail
+        if !@out && $errors.contains('===SORRY!===');
+    # The first part is what stands before the first failure.  Each other one begins with "'name'\n# at file
+    # line 5", which becomes "file:5: name"
+    my @parts   = $errors.split(/^^ \h* '# Failed test '/).map: {
+        cut .subst(/^ ["'" (\N*) "'" \n \h* '# ']? 'at ' (\N+) ' line ' (\d+)/, { "$1:$2: {$0 // '(no name)'}" })
+            .lines.grep(none /^ \h* [$ | '# You failed ']/, /^ '# You planned '/).map(&shortened), 10 };
+    my @printed = @out.grep({ !/^ \h* ['ok ' | '1..' | '# Subtest']/ }).map(&shortened) if @parts == 1;
+    cut((|cut(@printed, 10), |@parts.map(|*)), 100).join("\n").subst($*CWD ~ $*SPEC.dir-sep, :g)
 }
 
 sub cut(@all, $ends) {
     @all ≤ 2 × $ends + 1 ?? @all !! (|@all.head($ends), "[… {@all - 2 × $ends} more …]", |@all.tail($ends)) }
 
+#| (With its end, since two long values may differ only there)
 sub shortened($_) {
     .chars > 400 ?? "{.substr(0, 300)} [… {.chars - 360} more characters …] {.substr(*-60)}" !! $_ }
-
-#| (Invalid UTF-8 is kept, as some other characters)
-sub lines-of(Blob $_) { ((try .decode) // .decode('utf8-c8')).lines }
