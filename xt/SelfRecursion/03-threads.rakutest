@@ -1,8 +1,8 @@
 use _ <&_>, :Test;
 
 plan 1;
-# With one shared variable for the routine, this went wrong in about 5% of the calls
 sub a { &_ === &?ROUTINE }
 sub b { &_ === &?ROUTINE }
-#| Of 3000 calls in each of 8 threads, none gets the routine of another thread
+# With one shared variable for the routine, this went wrong in about 5% of the calls
+#| In 8 threads at once, with 3000 calls each, &_ is never the routine of another thread (number of wrong calls)
 { sum await (^8).map: -> $i { start { (^3000).grep({ $i %% 2 ?? !a() !! !b() }).elems } } }.is(0);

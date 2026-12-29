@@ -2,92 +2,88 @@ use _ <&_>, :Test;
 
 plan 5;
 
-subtest 'It is the routine around it', {
-    plan 4;
-    #| So an anonymous sub can call itself
+subtest '&_ is the routine around it', {
+    #| An anonymous sub can call itself with &_ (here to find a greatest common divisor)
     { (sub ($a, $b) { $b ?? &_($b, $a % $b) !! $a })(84, 36) }.is(12);
 
     my class C { method fact($n) { $n ≤ 1 ?? 1 !! $n × &_(self, $n - 1) } }
-    #| A method, given its invocant
+    #| A method can call itself with &_, given its invocant
     { C.fact(5) }.is(120);
 
     sub outer { my &inner = sub { &_ }; (&_, inner, &inner) }
-    #| A routine around another gets itself
-    { outer[0] === &outer }.is.true;
-    #| … and so does the one inside
-    { given outer() { .[1] === .[2] } }.is.true;
+    my ($in-outer, $in-inner, $inner) = outer;
+    #| Around another routine, &_ is still the outer one
+    { $in-outer }.is.cmp('===', &outer);
+    #| Inside another routine, &_ is the inner one
+    { $in-inner }.is.cmp('===', $inner);
 }
 
-subtest 'In a multi, it is the proto', {
-    plan 4;
+subtest 'In a multi, &_ is the proto', {
     proto fact(|) {{*}}
     multi fact(0)  { 1 }
     multi fact($n) { $n × &_($n - 1) }
-    #| So that recursion reaches every candidate
+    #| In a multi sub, recursion with &_ reaches every candidate
     { fact(5) }.is(120);
 
     my class C { proto method fact(|) {{*}}
                  multi method fact(0)  { 1 }
                  multi method fact($n) { $n × &_(self, $n - 1) } }
-    #| In a multi method too
+    #| In a multi method, recursion with &_ reaches every candidate
     { C.fact(5) }.is(120);
 
-    multi fib(0)     { 0 }
-    multi fib(1)     { 1 }
-    multi fib($n)    { &_($n - 1) + &_($n - 2) }
-    #| Without a proto that is written out, the error names the multi
-    { fib(4) }.is.throws(X::_::Unsupported, :multi<fib>);
-    my class D { multi method none($n) { &_ } }
-    #| … or the multi method
-    { D.none(1) }.is.throws(X::_::Unsupported, :multi<none>);
+    multi no-proto($n) { &_ }
+    #| In a multi sub without a proto that is written out, &_ throws an error that names the multi
+    { no-proto(1) }.is.throws(X::_::Unsupported, :multi<no-proto>);
+    my class D { multi method no-proto($n) { &_ } }
+    #| In a multi method without a proto that is written out, &_ throws an error that names the multi
+    { D.no-proto(1) }.is.throws(X::_::Unsupported, :multi<no-proto>);
 }
 
-subtest 'In a block inside a routine, it is the routine', {
-    plan 6;
-    sub in-map($n)  { [$n, |(^$n).map({ &_($_) })] }
-    #| In map
-    { in-map(2) }.is.eqv([2, [0], [1, [0]]]);
-    sub in-for($n)  { my @r = $n; for ^$n -> $i { @r.push: &_($i) }; @r }
-    #| In for
-    { in-for(2) }.is.eqv([2, [0], [1, [0]]]);
-    sub call(&c)    { c }
-    sub passed      { call { call { &_ } } }
-    #| In a block passed to another routine
-    { passed() === &passed }.is.true;
-    sub returned    { -> { &_ } }
-    #| In a block called after the routine has returned
-    { returned()() === &returned }.is.true;
-    sub started     { start { &_ } }
-    #| In another thread
-    { await(started) === &started }.is.true;
+subtest 'In a block inside a routine, &_ is the routine', {
+    sub in-map     { (1,).map({ &_ }).head }
+    #| In a block passed to map, &_ is the routine around it
+    { in-map }.is.cmp('===', &in-map);
+    sub in-for     { for 1 -> $i { return &_ } }
+    #| In a `for` loop, &_ is the routine around it
+    { in-for }.is.cmp('===', &in-for);
+    sub call(&c)   { c }
+    sub in-blocks  { call { call { &_ } } }
+    #| In a block inside a block, each passed to another routine, &_ is the routine around them
+    { in-blocks }.is.cmp('===', &in-blocks);
+    sub in-closure { -> { &_ } }
+    #| In a block called after its routine has returned, &_ is that routine
+    { in-closure.() }.is.cmp('===', &in-closure);
+    sub in-thread  { await start { &_ } }
+    #| In another thread, &_ is the routine that started it
+    { in-thread }.is.cmp('===', &in-thread);
     proto in-multi(|) {{*}}
     multi in-multi(0)  { 1 }
     multi in-multi($n) { (^$n).map({ &_($_) }).sum }
-    #| In a block in a multi
+    #| In a block in a multi, &_ is the proto, so that recursion reaches every candidate
     { in-multi(4) }.is(8);
 }
 
-subtest 'Outside any routine, it is the pointy block', {   # (a subtest is a block, not a routine)
-    plan 4;
-    #| So the block can call itself
+subtest 'Outside any routine, &_ is the pointy block', {   # (a subtest is a block, not a routine)
+    #| A pointy block can call itself with &_
     { (-> $n { $n ≤ 1 ?? 1 !! $n × &_($n - 1) })(5) }.is(120);
     # The closure keeps Rakudo from inlining the `if`, whose block is thus between &_ and the pointy block
-    #| … from the block of an `if` as well
+    #| In an `if` in a pointy block, &_ is the pointy block, not the block of the `if`
     { (-> $n { if $n > 1 { my &c = { $n }; c() × &_($n - 1) } else { 1 } })(5) }.is(120);
-    #| The closest one, if there are several
-    { (-> $n { (-> $m { &_ === &?BLOCK })(1) })(1) }.is.true;
-    #| Even one without parameters
-    { (-> { &_ === &?BLOCK })() }.is.true;
+    #| In nested pointy blocks, &_ is the inner one (shown by the name of its parameter)
+    { (-> $outer { (-> $inner { &_.signature.params.head.name })(1) })(1) }.is('$inner');
+    my &pointy = -> { &_ };
+    #| In a pointy block without parameters, &_ is that block
+    { pointy }.is.cmp('===', &pointy);
 }
 
-subtest 'It is unaffected by calls of routines that use it too', {
-    plan 2;
-    sub ping($n) { my &me := &_; $n && pong($n - 1); &me === &?ROUTINE && &_ === &?ROUTINE }
-    sub pong($n) { my &me := &_; $n && ping($n - 1); &me === &?ROUTINE && &_ === &?ROUTINE }
-    #| Before and after the call
-    { ping(5) }.is.true;
-    sub other   { &_ }
-    sub compare { (&_, other) }
-    #| Next to it in a list
-    { compare()[0] === &compare }.is.true;
+subtest 'Calls of other routines that use &_ do not change it', {
+    sub other  { &_ }
+    sub caller { (&_, other, &_) }
+    #| In a list, each &_ is the routine that it stands in
+    { caller».name }.is.eqv(<caller other caller>);
+
+    sub ping($n) { my $before := &_; pong($n - 1) if $n; ($before.name, &_.name) }
+    sub pong($n) { my $before := &_; ping($n - 1) if $n; ($before.name, &_.name) }
+    #| Before and after a mutual recursion, &_ is the same routine
+    { ping(5) }.is.eqv(<ping ping>);
 }
