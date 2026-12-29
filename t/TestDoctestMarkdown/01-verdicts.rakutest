@@ -1,0 +1,32 @@
+use Test;
+
+# A broken example that passes is worse than an untested one.  These are the blocks of one Markdown file, which
+# one child tests, since a failure here would fail this file.  (Each starts a raku: xt/ has many more.)
+my @blocks =
+    'the right output'                    => 'ok'     => “say "it's 5"; # OUTPUT: «it's 5␤»\nsay 6;\nsay 7; # OUTPUT: «7»”,
+    'part of a line'                      => 'not ok' => ‘say 42; # OUTPUT: «4»’,
+    'an OUTPUT of the wrong form'         => 'not ok' => ‘say 5; # OUTPUT: 6’,
+    'an exception after the right output' => 'not ok' => “say 5; # OUTPUT: «5»\ndie”,
+    'an early exit with status 0'         => 'not ok' => ‘exit’,
+    'a failed assertion'                  => 'not ok' => ‘use Test; plan 1; ok 0’,
+    'hidden code, and output from note'   => 'ok'     => ‘note $x; # OUTPUT: «7»’;
+my $markdown = @blocks.map({ (“<!-- doctest hidden => 'my \$x = 7;' -->\n” if .key.contains('hidden'))
+                             ~ “```raku\n{.value.value}\n```\n” }).join(“\nText.\n\n”)
+             ~ “\n<!-- doctest hidden => 'die' -->\nText.\n”;
+
+my $file = $*TMPDIR.add(“lowbar-doctest-$*PID.md”);
+END .unlink with $file;
+$file.spurt($markdown);
+
+my $program = ‘use _ :Test; doctest @*ARGS[0].IO; doctest "Only text"’;
+my $doctest = run $*EXECUTABLE, “-I{$?FILE.IO.parent(3)}”, '-e', $program, $file, :out, :merge,
+                  :env(%*ENV, :RAKU_TEST_DIE_ON_FAIL(''));   # it would end at the first `not ok`
+my $output  = $doctest.out.slurp(:close);
+my @tap     = $output.lines.grep(/^ ['not ']? 'ok ' \d/);
+
+plan 4 + @blocks;
+is +@tap, @blocks + 2, 'each block is one test' or diag $output;
+for @blocks.kv -> $i, $_ { is (@tap[$i] // '').match(/^ ['not ']? ok/) // 'nothing', .value.key, .key }
+like @tap[+@blocks]     // '', /^not/, 'a doctest comment that belongs to no block fails';
+like @tap[+@blocks + 1] // '', /^not/, 'Markdown without a block of Raku fails';
+like @tap[1] // '', /‘block 2 ’ .* “{$file.basename}, line 10” $/, 'a failure says which block of which file it is';
