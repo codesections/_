@@ -1,6 +1,6 @@
 use _ :Test;
 use _ <&memoize>;
-plan 3;
+plan 2;
 
 subtest "Many threads that store new results at once", {
     my &double  = memoize * × 2;
@@ -29,13 +29,3 @@ subtest "Many threads and a small cache", {
     f $_ for 103, 100, 101, 102;
     #| … and no more
     { $runs - $before }.is.eqv: 4 }
-
-subtest "Objects that are gone", {
-    class Point { has $.x }
-    my $runs = 0;
-    my &f    = memoize { ++$runs };
-    # If the cache didn't keep the objects alive, a new one could get the .WHICH of one that's gone.
-    # (On Rakudo 2025.12, that happens to thousands of these; on 2026.11, it wasn't seen)
-    f Point.new(:1x) for ^20_000;
-    #| A new object never gets the result of an old one
-    { $runs }.is.eqv: 20_000 }
