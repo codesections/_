@@ -12,7 +12,7 @@ our sub wrap-words(
     my $text = .subst: /^ [\h* \n]+/;   # leading blank lines; the first paragraph keeps its indentation
     join '', map {.&wrap-paragraph(:$max-len:$prefix)},
         do if $keep-newlines { $text.lines(:!chomp) }
-        elsif $reflow-all    { $text.trim-leading.subst: /\n <( \h+/, '', :g }
+        elsif $reflow-all    { $text.trim-leading.subst: /\n <( \h+/, '', :g }   # or wrapped lines would be indented
         else                 { $text.&paragraphs(:!chomp) }
 }
 
