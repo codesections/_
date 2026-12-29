@@ -1,6 +1,6 @@
 use _ :Test;
 use _ <&did-you-mean>;
-plan 5;
+plan 6;
 
 subtest "Edits", {
     #| The distance by its definition, without a table: slow, but obvious
@@ -23,6 +23,9 @@ subtest "Edits", {
     #| There are no edits between two swapped letters: 'ca' and 'abc' are 3 edits apart
     { (2, 3).map({ did-you-mean('ca', ['abc'], :max-distance($_)) }) }.is.eqv: ((), ('abc',));
 }
+
+#| An accent is an edit
+{ did-you-mean('cafe', <café cafe>) }.is.eqv: <cafe café>;
 
 subtest "Order", {
     my @commands = <omit commit comet comit vomit>;
