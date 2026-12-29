@@ -148,8 +148,8 @@ my $table = q:to/END/;
     dies  { 5 }.is  .not(:message(/x/)).eq(6)  .described('mine', :message(/x/)).eq(5)
     dies  { 5 }.is(5, :message(/x/))
     dies  { 5 }.isn't(6, :message(/x/))
-    dies  { 5 }.is(a => 1)
-    dies  { 5 }.isn't(a => 1)
+    dies  my $chain = { 5 }.is(a => 1)
+    dies  my $chain = { 5 }.isn't(a => 1)
     not ok  { 5 }.is  .approx(5, :tolerance(1))
 
     # An argument that could never match is refused
