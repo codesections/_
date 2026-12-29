@@ -12,7 +12,9 @@ subtest "Merging", {
     #| No hashes give an empty one
     { merge-hashes }.is.eqv: %();
     #| Empty hashes change nothing
-    { merge-hashes {}, { :1a }, {} }.is.eqv: %(:1a) }
+    { merge-hashes {}, { :1a }, {} }.is.eqv: %(:1a);
+    #| … and neither do empty nested ones
+    { merge-hashes { s => { :1p } }, { s => {} } }.is.eqv: %(s => { :1p }) }
 
 subtest "Values that aren't hashes on both sides: the later one wins", {
     #| A number replaces a hash
@@ -23,6 +25,8 @@ subtest "Values that aren't hashes on both sides: the later one wins", {
     { merge-hashes { a => [1, 2] }, { a => [3] } }.is.eqv: %(a => [3]);
     #| A List stays a single value
     { merge-hashes { a => (1, 2) }, { b => (3, 4) } }.is.eqv: %(a => (1, 2), b => (3, 4));
+    #| A Set isn't merged like a hash
+    { merge-hashes { a => { :1b } }, { a => set <x> } }.is.eqv: %(a => set <x>);
     #| An undefined value wins too
     { merge-hashes { :1a }, { a => Int } }.is.eqv: %(a => Int);
     #| … even the type Hash
@@ -56,7 +60,9 @@ subtest "Wrong arguments", {
     my %a = :1a, :2b;
     #| A list of pairs is refused, and the message says which argument it is, and its type
     { merge-hashes %a, %a.pairs.List }.is.throws: X::AdHoc, message => /2 .* List/;
-    #| So is an array of hashes that isn't slipped in
+    #| So is a single pair
+    { merge-hashes %a, (b => 2) }.is.throws: X::AdHoc, message => /2 .* Pair/;
+    #| … and an array of hashes that isn't slipped in
     { merge-hashes [%a, %a] }.is.throws: X::AdHoc, message => /1 .* Array/;
     #| … and an undefined argument
     { merge-hashes %a, Hash }.is.throws: X::AdHoc;
