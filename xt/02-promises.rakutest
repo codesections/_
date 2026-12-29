@@ -1,0 +1,57 @@
+use _ :Test;
+
+# What README.md promises of every sub-package, and what a release needs.  Each test lists the offenders.
+my $root     = $?FILE.IO.parent(2);
+my %meta     = Rakudo::Internals::JSON.from-json($root.add('META6.json').slurp);
+my %provides = %meta<provides>;
+my $lowbar   = $root.add(%provides<_>:delete);
+my $readme   = $root.add('README.md').slurp;
+my $allowed  = set |%provides.keys,
+                   <Test NativeCall Telemetry nqp experimental fatal soft strict variables worries>.Slip;
+
+sub modules(IO::Path $_) {
+    .d ?? .dir(test => none('.', '..', '.precomp')).map(&modules).flat
+       !! |(.resolve.Str if .extension eq 'rakumod') }
+
+#| What some code loads, wherever in a line it does.  (Text that only looks like it is included, except in
+#| a comment that has its line to itself: better a false alarm than a dependency that nobody sees.)
+sub loaded(Str $code) {
+    $code.subst(/^^ \h* '#' <!before '`'> \N*/, '', :g)
+         .comb(/<!after <[\w$@%&.:-]>> [use | need | require] \s+
+                <( [[\w+ [<['-]> \w+]*]+ % '::' || <['":$]> <-[\s;]>+] )>/)
+         .grep({ !/^ [v6 | MONKEY] >> / }) }
+
+#| The functions that a `use` statement brings into its scope
+sub imported(Str $use) { "$use; MY::.keys.grep(*.starts-with: '&').List".EVAL }
+
+plan 10;
+
+#| No sub-package has more than 70 lines
+{ %provides.values.grep({ $root.add($_).lines > 70 }).List }.is.eqv(());
+#| Each has a README
+{ %provides.values.grep({ !$root.add($_).sibling('README.md').s }).List }.is.eqv(());
+#| They, and `_` itself, load only core modules and each other
+{ %meta<provides>.values.map({ |($_ X=> loaded($root.add($_).slurp).grep(* ∉ $allowed)) }).List }.is.eqv(());
+#| META6.json names no dependency
+{ %meta<depends build-depends test-depends>.map(|*).List }.is.eqv(());
+#| META6.json lists every module, and no other
+{ modules($root.add('lib')).sort.List }.is.eqv(
+    ($lowbar, |%provides.values.map({ $root.add($_) })).map(*.resolve.Str).sort.List);
+
+#| `_` loads every sub-package, and only by the same author and of the same version
+{ $lowbar.lines.grep(/^ [use | need] \s/).sort.List }.is.eqv(
+    %provides.keys.map({ "use {$_}:ver<{%meta<version>}>:auth<{%meta<auth>}>;" }).sort.List);
+#| `_` exports the functions of every sub-package
+{ (%provides.keys.map({ |imported("use $_") }) (-) imported('use _ :ALL')).keys.List }.is.eqv(());
+
+#| README.md lists every sub-package, with links to its README and its code
+{ %provides.grep({
+      my $links = .value.subst(/<-[/]>+ $/, 'README.md') & .value;
+      !$readme.contains("[`{.key}`](") || !$readme.contains("/blob/main/" «~« $links) })».key.List }.is.eqv(());
+#| Its links into the repo lead to files that exist
+{ $readme.comb(/'/_/blob/main/' <( <-[)#\s]>+ )>/).grep({ !$root.add($_).e }).List }.is.eqv(());
+
+my ($wrap, $align) = %provides<Text::Wrap Text::Align>.map: {
+    ~($root.add($_).slurp.match(/^^ 'sub display-length' .* /) // die "$_ has no \&display-length") };
+#| Text::Align has the same copy of &display-length as Text::Wrap (since each has to be a single file)
+{ $align }.is($wrap);

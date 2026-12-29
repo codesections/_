@@ -22,5 +22,5 @@ jobs:
       - uses: Raku/setup-raku@v1
         with:
           raku-version: ${{ matrix.raku }}
-      - name: Run the tests
+      - name: Run the tests in t/ and xt/
         run: raku t/run-all.raku --language=${{ matrix.language }}
