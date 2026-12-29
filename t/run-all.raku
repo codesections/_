@@ -81,7 +81,8 @@ sub details(@out, @err) {
         cut .subst(/^ ["'" (\N*) "'" \n \h* '# ']? 'at ' (\N+) ' line ' (\d+)/, { "$1:$2: {$0 // '(no name)'}" })
             .lines.grep(none /^ \h* [$ | '# You failed ']/, /^ '# You planned '/).map(&shortened), 10 };
     my @printed = @out.grep({ !/^ \h* ['ok ' | '1..' | '# Subtest']/ }).map(&shortened) if @parts == 1;
-    cut((|cut(@printed, 10), |@parts.map(|*)), 100).join("\n").subst($*CWD ~ $*SPEC.dir-sep, :g)
+    my $here = ~$*CWD;                         # (followed by either kind of slash on Windows)
+    cut((|cut(@printed, 10), |@parts.map(|*)), 100).join("\n").subst(/$here <[/\\]>/, :g)
 }
 
 sub cut(@all, $ends) {
