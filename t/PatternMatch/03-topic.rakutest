@@ -26,8 +26,9 @@ sub without-topic  { choose -> $seen { $seen } }
 { given 404 { without-topic } }.is.eqv(Any);
 
 my @branches = -> $seen { $seen };
-#| With its branches in an array, choose never matches an outer topic (before Rakudo 2026.09, it throws)
-{ (try do for 404 { choose |@branches }) // 'threw' }.isn't('outer');
+my $expected = $*RAKU.compiler.version before v2026.09 ?? 'threw' !! 404;
+#| With its branches in an array, choose matches the loop's topic (before Rakudo 2026.09, it throws)
+{ my $got = 'threw'; try { for 404 { $got = choose |@branches } }; $got }.is($expected);
 
 # In a program of its own, since the `use` above has already changed how this file compiles
 my $program = q:to/§end/;

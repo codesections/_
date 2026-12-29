@@ -1,7 +1,7 @@
 use _ <&dbg>, :Test;
 use MONKEY-SEE-NO-EVAL;
 
-plan 6;
+plan 7;
 
 #| What the code prints to STDERR
 sub printed(&code) {
@@ -30,7 +30,8 @@ subtest 'dbg prints the file and line of the call, and the value', {
         'use Print::Dbg; dbg 5'         => 5,
         'my $err = $*ERR; await start { my $*ERR = $err; dbg(5) }' => 5 -> (:key($code), :value($shown)) {
         my $expected = $shown.map({ "[example.raku:1234] $_\n" }).join;
-        { printed-at-line 1234, $code }.is.described("`$code` prints its file and line").eq($expected) }
+        { printed-at-line 1234, $code }.is
+            .described("`$code`, as line 1234 of example.raku, prints that file and line").eq($expected) }
 
     # In a program of its own, since a new thread writes to the real STDERR
     my $program = 'use Print::Dbg; await Promise.kept(4).then(&dbg)';
@@ -39,13 +40,12 @@ subtest 'dbg prints the file and line of the call, and the value', {
     { $stderr }.is.like(/^ '[unknown caller] Promise'/);
 }
 
-subtest 'dbg names variables, and only variables', {
+subtest 'dbg shows each value as code, after its type and name if it is a variable', {
     for 'my $n = 42; dbg($n)'        => 'Int $n = 42',
         'my @a = 1, 2; dbg(@a)'      => 'Array @a = [1, 2]',
         'my %h = :1a; dbg(%h)'       => 'Hash %h = {:a(1)}',
         'my Int $unset; dbg($unset)' => 'Int $unset = Int',
         'my $n = 42; dbg($n, 5)'     => '(Int $n=42, 5)',
-        'my $n = 42; dbg($n, :$n)'   => '(42, :n(42))',
         'dbg($ = 1)'                 => 'Int $ = 1',
         'dbg(my %)'                  => 'Hash % = {}',
         'dbg(:5x)'                   => ':x(5)',
@@ -57,7 +57,7 @@ subtest 'dbg names variables, and only variables', {
         'dbg(1|2)'                   => 'any(1, 2)',
         'my class Named { has $.name }; dbg(Named.new(:name<@bob>))' => 'Named.new(name => "\@bob")'
         -> (:key($code), :value($shown)) {
-        { printed-at-line 10, $code }.is.described("What `$code` prints").eq("[example.raku:10] $shown\n") }
+        { printed-at-line 10, $code }.is.described("`$code` prints $shown").eq("[example.raku:10] $shown\n") }
 
     my Int %typed{Str} = :1a;
     #| dbg shows the types of a typed hash before its name
@@ -66,6 +66,9 @@ subtest 'dbg names variables, and only variables', {
     #| dbg shows the name of a variable with code in it
     { printed({ dbg(&code) }) }.is.like(/'] Sub &code = '/);
 }
+
+#| dbg shows named arguments after the positional ones, as Pairs
+{ printed-at-line 10, 'my $n = 42; dbg($n, :$n)' }.is("[example.raku:10] (42, :n(42))\n");
 
 #| The value of the code, whose output is dropped
 sub quiet(&code) is raw { my $value; printed { $value := code; Nil }; $value }

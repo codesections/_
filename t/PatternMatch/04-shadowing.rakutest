@@ -54,7 +54,7 @@ subtest 'choose runs a branch that an earlier one only seems to shadow', {
     { choose :on(X::AdHoc.new), -> Int() $ { 1 }, -> Exception $ { 2 } }.is(2);
     my role Shape { }
     my class Square does Shape { }
-    #| A role can be reached after a class that not everything with the role inherits from
+    #| -> Shape $, a role, can be reached after -> Cool $: a class with the role (here Square) need not be Cool
     { choose :on(Square.new), -> Cool $ { 1 }, -> Shape $ { 2 } }.is(2);
     #| -> $ can be reached after a parameter that is rw, which needs a variable
     { choose :on(7), -> $ is rw { 1 }, -> $ { 2 } }.is(2);
