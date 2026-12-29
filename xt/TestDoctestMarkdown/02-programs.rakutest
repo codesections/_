@@ -1,0 +1,58 @@
+use Test;
+
+# How a block is run, and what its OUTPUT comments mean
+my @blocks =
+    'OUTPUT with other lines around it'         => 'ok'     => “say 0; say 1; # OUTPUT: «1»\nsay 2”,
+    '… with a last newline that is not printed' => 'ok'     => ‘print "a\nb" # OUTPUT: «a␤b␤»’,
+    '… that begins with an empty line'          => 'ok'     => ‘say ""; say 1; # OUTPUT: «␤1»’,
+    '… of characters that mean something in a regex' => 'ok' => ‘say q[a "$x" {1} \n @b[] .*]; # OUTPUT: «a "$x" {1} \n @b[] .*»’,
+    '… of a regex that would match'             => 'not ok' => ‘say 5; # OUTPUT: «.»’,
+    '… for the lines of Windows'                => 'ok'     => ‘print "1\r\n2\r\n3\r\n" # OUTPUT: «1␤2␤3»’,
+    'the end of a line'                         => 'not ok' => ‘say 42; # OUTPUT: «2»’,
+    'two parts of one line'                     => 'not ok' => “say 13; # OUTPUT: «1»\n# OUTPUT: «3»”,
+    'one line for two OUTPUTs'                  => 'not ok' => “say 1; # OUTPUT: «1»\n# OUTPUT: «1»”,
+    'only the first of two OUTPUTs'             => 'not ok' => “say 1; # OUTPUT: «1»\nsay 2; # OUTPUT: «3»”,
+    'the right output, in another order'        => 'not ok' => “say 1; # OUTPUT: «2»\nsay 2; # OUTPUT: «1»”,
+
+    'an empty OUTPUT before a line'             => 'ok'     => “print ''; # OUTPUT: «»\nsay 1; # OUTPUT: «1»”,
+    '… where something is printed'              => 'not ok' => ‘print 5; # OUTPUT: «»’,
+    '… where an empty line is printed'          => 'not ok' => ‘say ""; # OUTPUT: «»’,
+    '… between two lines, where one is printed' => 'not ok' =>
+        “say 1; # OUTPUT: «1»\nsay 5; # OUTPUT: «»\n# OUTPUT: «»\nsay 2; # OUTPUT: «2»”,
+
+    # A near miss.  (Each has the right value, so that only its form can fail)
+    'an OUTPUT without quotes'                  => 'not ok' => ‘say 5; # OUTPUT: 5’,
+    '… without the closing one'                 => 'not ok' => ‘say 5; # OUTPUT: «5’,
+    '… without a colon'                         => 'not ok' => ‘say 5; # OUTPUT «5»’,
+    '… in lower case'                           => 'not ok' => ‘say 5; # Output: «5»’,
+
+    'an exception'                              => 'not ok' => ‘die’,
+    'a Failure at the end'                      => 'not ok' => ‘"x".Int’,
+    'code that does not compile'                => 'not ok' => ‘say 1 +’,
+    'a status other than 0 at the end'          => 'not ok' => ‘END { exit 3 }’,
+    'an early exit after a passing assertion'   => 'not ok' => ‘use Test; plan 3; ok 1; exit’,
+    'a MAIN, which is not called'               => 'ok'     => ‘sub MAIN($file) { say "called" } # OUTPUT: «»’,
+    'a class'                                   => 'ok'     => ‘class A { }’,
+    'a class of the same name'                  => 'ok'     => ‘class A { }’,
+    'a module that the test file finds'         => 'ok'     => ‘use _; say wrap-words("a b"); # OUTPUT: «a b»’,
+    'output that is not UTF-8'                  => 'ok'     => ‘$*OUT.write: Blob.new(255, 10)’,
+
+    'a language version'                        => 'ok'     => “use v6.e.PREVIEW;\nsay \$*RAKU.version # OUTPUT: «v6.e»”,
+    '… that the block before has'               => 'ok'     => ‘say $*RAKU.version # OUTPUT: «v6.d»’,
+    '… after a comment'                         => 'ok'     => “# hi\nuse v6.e.PREVIEW;\nsay \$*RAKU.version # OUTPUT: «v6.e»”,
+    '… in a comment'                            => 'ok'     => “# No use v6.e.PREVIEW;\nsay \$*RAKU.version # OUTPUT: «v6.d»”,
+    '… after long lines of #, which once took forever' => 'ok' => “{‘#’ x 40}\n# Section\n{‘#’ x 40}\n\nsay 1”,
+    '… after hidden code'                       => ‘my $x = 7;’ =>
+        “use v6.e.PREVIEW;\nsay \$*RAKU.version, \$x # OUTPUT: «v6.e7»”,
+    '… in hidden code'                          => ‘use v6.e.PREVIEW;’ => ‘say $*RAKU.version # OUTPUT: «v6.e»’;
+plan 1 + @blocks;
+
+my $markdown = @blocks.map({ (“<!-- doctest hidden => '{.value.key}' -->\n” if .value.key eq none('ok', 'not ok'))
+                             ~ “```raku\n{.value.value}\n```\n” }).join(“\n”);
+my $doctest  = run $*EXECUTABLE, “-I{$?FILE.IO.parent(3)}”, '-e', ‘use _ :Test; doctest @*ARGS[0]’, $markdown,
+                   :out, :merge;
+my $output   = $doctest.out.slurp(:close);
+my @verdicts = $output.lines».match(/^ ['not ']? ok » <?before ‘ ’ \d>/).grep(?*);
+is +@verdicts, +@blocks, 'each block is one test' or diag $output;
+for @blocks.kv -> $i, $_ {
+    is @verdicts[$i] // 'nothing', (.value.key eq 'not ok' ?? 'not ok' !! 'ok'), .key }

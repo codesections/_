@@ -1,0 +1,57 @@
+use Test;
+
+# Which text of a Markdown file is a block to test.  A block here is found if it passes: Markdown in which none
+# is found gives `not ok` as well.
+my @documents =
+    ‘with ~~~’                         => 'ok' => “~~~raku\nsay 1\n~~~\n”,
+    ‘with a capital’                   => 'ok' => “``` Raku\nsay 1\n```\n”,
+    ‘with a longer closing fence’      => 'ok' => “```raku\nsay 1\n````\n”,
+    ‘with an indented closing fence’   => 'ok' => “```raku\nsay 1\n   ```\n”,
+    ‘never closed’                     => 'ok' => “```raku\nsay 1”,
+    ‘with the line ends of Windows’    => 'ok' => “```raku\r\nsay 1\r\n```\r\n”,
+    ‘after a fence that is not closed’ => 'ok' => “```text\nfoo\n\n```raku\nsay 1\n```\n”,
+    ‘in a list’                        => 'ok' => “- item\n\n  ```raku\n  say 1\n  ```\n”,
+    ‘on the marker of a list’          => 'ok' => “- ```raku\n  say 1\n  ```\n”,
+    ‘on a number of a list’            => 'ok' => “1. ```raku\n   say 1\n   ```\n”,
+    ‘in a quotation’                   => 'ok' => “> ```raku\n> say 1; # OUTPUT: «1»\n>\n> say 2; # OUTPUT: «2»\n> ```\n”,
+    ‘in a list, whose indentation it loses, and with a fence inside that does not close it’ => 'ok' => q:to/END/,
+        - x
+
+          ```raku
+          print q:to/E/; # OUTPUT: «a␤      ```␤```x␤»
+          a
+                ```
+          ```x
+          E
+          ```
+        END
+    ‘shown inside another block, which is not one’ => 'ok' => “````markdown\n```raku\ndie\n```\n````\n\n```raku\nsay 1\n```\n”,
+    ‘of another language, which is not one’        => 'ok' => “```rakudoc\n=head1\n```\n\n```raku\nsay 1\n```\n”,
+    ‘of another language alone’                    => 'not ok' => “```text\nsay 1\n```\n”,
+
+    # Hidden code
+    ‘with the config in braces’         => 'ok' => “<!-- doctest \{hidden => 'my \$x = 7;'} -->\n```raku\nsay \$x # OUTPUT: «7»\n```\n”,
+    ‘with a comment of several lines, and an empty line after it’ => 'ok'
+                                        => “<!--doctest hidden => 'my \$x = 3;\nmy \$y = 4;'\n-->\n\n```raku\nsay \$x + \$y # OUTPUT: «7»\n```\n”,
+    ‘after hidden code that ends in a comment’ => 'not ok' => “<!-- doctest hidden => 'my \$x; # x' -->\n```raku\ndie\n```\n”,
+    ‘after a comment with text behind it’      => 'ok, not ok' => “<!-- doctest hidden => 'die' --> x\n```raku\nsay 1\n```\n”,
+    ‘after a comment that does not end’        => 'ok, not ok' => “<!-- doctest hidden => 'die'\n```raku\nsay 1\n```\n”;
+
+plan 3 + @documents;
+
+#| What a program prints that calls &doctest, each argument being Markdown
+sub output($program, *@markdown) {
+    my $doctest = run $*EXECUTABLE, “-I{$?FILE.IO.parent(3)}”, '-e', $program, |@markdown, :out, :merge;
+    $doctest.out.slurp(:close)
+}
+my $output = output(‘use _ :Test; for @*ARGS { say "=="; doctest $_ }’, |@documents».value».value);
+my @taps   = $output.split(/^^ ‘==’ \n/).skip;
+is +@taps, +@documents, 'all documents are tested' or diag $output;
+for @documents.kv -> $i, $_ {
+    is (@taps[$i] // '').lines».match(/^ ['not ']? ok » <?before ‘ ’ \d>/).grep(?*).join(', '), .value.key, “a block {.key}” }
+
+$output = output(“use _ :Test;\ndoctest \@*ARGS[0]”, “Text\n\n```raku\nsay 'three' # OUTPUT: «2»\n```\n”);
+like $output, /‘at -e line 2’ .* three/,
+    'a failure is reported at the call of &doctest, and shows what was printed';
+like output(‘use _ :Test; doctest @*ARGS[0]’, “<!-- doctest hiden => 'die' -->\n```raku\nsay 1\n```\n”),
+    /‘block 1 ’ .* ‘hiden’/, 'a misspelt option is an error that names it, and the block';
