@@ -16,7 +16,6 @@ class X::PatternMatch::Unreachable is Exception is export {
                      ~"shadowed by the prior pattern\n    $.prior.gist()" }
 }
 
-#| Error for unmatched input – suggests a default case
 class X::PatternMatch::NoMatch is Exception is export {
     has Capture $.capture  is required;
     has Code    @.branches is required;
@@ -60,10 +59,11 @@ our sub choose(Mu :$on is raw = CALLER::CALLER::LEXICAL::<$_>, *@fns) is export 
     die X::TypeCheck.new: :operation<&choose> :got($_) :expected(Block) for @fns.grep: * !~~ Block;
     die 'choose cannot see $_ here: pass it with :on($_)' if $on =:= Rakudo::Internals::LoweredAwayLexical;   # before 2026.09
     return $on.THREAD({ choose :on($_), |@fns }) if $on ~~ Junction;
+    # (`.so`, because the combinations(2) of no blocks at all are one empty list)
     with @fns.map({ ($_, .&by-argument) }).combinations(2).first({ .so && shadows |$_ }) -> ((&prior, %), (&later, %)) {
         die X::PatternMatch::Unreachable.new: :shadowed(&later.signature) :prior(&prior.signature) }
     # Neither a Mu, a type object nor an endless list can be taken apart, so each is one argument
-    my $args = $on ~~ Capture ?? $on !! $on !~~ Any || !$on.DEFINITE || $on.is-lazy ?? \($on) !! $on.List.Capture;
+    my $args = $on ~~ Capture:D ?? $on !! $on ~~ Any:D && !$on.is-lazy ?? $on.List.Capture !! \($on);
     # Call &fn outside of any loop so that a `next` or `last` in it controls the caller's loop
     with @fns.first({ try .cando($args) }) -> &fn { fn |$args }
     else { die X::PatternMatch::NoMatch.new: :capture($args) :branches(@fns) }
