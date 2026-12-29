@@ -25,8 +25,9 @@
 
   * `use _` imports the ten new functions above, which may clash with yours; to avoid that,
     import by name.
-  * `Pattern::Match`: importing `&choose` turns off a Rakudo optimization, which may make your
-    code slower.
+  * `Pattern::Match`: importing `&choose`, which a plain `use _` also does, turns off a Rakudo
+    optimization, and a tight loop can then take three times as long. Importing only other
+    functions, as in `use _ <&dbg>`, leaves it on.
   * `Pattern::Match`: the `.capture` of `X::PatternMatch::NoMatch` is a `Capture`, not a `Str`.
   * `Test::Doctest::Markdown`: each code block runs as its own program, so it can't use an earlier
     block's variables.
@@ -36,8 +37,8 @@
   * `Test::Fluent`: a named argument that a method doesn't take is an error.
   * `Text::Paragraphs`: `:!chomp` keeps each paragraph's indentation.
   * `Text::Paragraphs`: `:nl-in`, which did nothing, is now an error.
-  * `Text::Wrap`: the text's own indentation is kept and counts towards `:length`; `:indent` and
-    `:prefix` are added to it instead of replacing it.
+  * `Text::Wrap`: the text's own indentation is kept (except with `:reflow-all`) and counts towards
+    `:length`; `:indent` and `:prefix` are added to it instead of replacing it.
   * `Text::Wrap`: `:!keep-paragraphs` without another mode is an error.
 
 ### Fixed

@@ -87,7 +87,8 @@ Each name links to the sub-package's `README`, and `src` to its code.
     `&did-you-mean` finds the closest matches for a misspelled word.
   * [`Text::Wrap`](https://github.com/codesections/_/blob/main/lib/Text/Wrap/README.md)
     ([src](https://github.com/codesections/_/blob/main/lib/Text/Wrap/Wrap.rakumod)) -
-    `&wrap-words` wraps text to a specified line length.
+    `&wrap-words` wraps text to a specified line length (a better alternative to Rakudo's private
+    `naive-word-wrapper`).
 
 **Files and processes**
 
@@ -96,7 +97,8 @@ Each name links to the sub-package's `README`, and `src` to its code.
     `&spurt-atomically` replaces a file's contents in one step, so nobody ever finds it half-written.
   * [`File::Temporary`](https://github.com/codesections/_/blob/main/lib/File/Temporary/README.md)
     ([src](https://github.com/codesections/_/blob/main/lib/File/Temporary/Temporary.rakumod)) -
-    `&with-tempdir` gives a block a new, private directory and removes it when the block ends.
+    `&with-tempdir` gives a block a new, private directory and removes it, with all that's in it,
+    when the block ends.
   * [`File::Walk`](https://github.com/codesections/_/blob/main/lib/File/Walk/README.md)
     ([src](https://github.com/codesections/_/blob/main/lib/File/Walk/Walk.rakumod)) -
     `&find-files` lists the files in a directory and all those below it.
@@ -138,7 +140,8 @@ Each name links to the sub-package's `README`, and `src` to its code.
 
   * [`Test::Doctest::Markdown`](https://github.com/codesections/_/blob/main/lib/Test/Doctest/Markdown/README.md)
     ([src](https://github.com/codesections/_/blob/main/lib/Test/Doctest/Markdown/Markdown.rakumod)) -
-    `&doctest` tests the Raku code blocks in a `README` or other Markdown file.
+    `&doctest` tests the Raku code blocks in a `README` or other Markdown file and, optionally,
+    compares their output to `# OUTPUT: «…»` comments.
   * [`Test::Fluent`](https://github.com/codesections/_/blob/main/lib/Test/Fluent/README.md)
     ([src](https://github.com/codesections/_/blob/main/lib/Test/Fluent/Fluent.rakumod)) -
     `.is` and `.isn't` turn blocks into fluent [tests](https://docs.raku.org/type/Test), described in `#|` comments.
@@ -167,7 +170,7 @@ You would be welcome to contribute to `_`'s development; you can help in any of 
   `_`).
 
   All `_` contributors agree to abide by the [Raku Code of
-  Conduct](https://raku-steering-council.github.io/Papers/papers/Raku_Code_of_Conduct).
+  Conduct](https://github.com/Raku-Steering-Council/Papers/blob/main/papers/Raku_Code_of_Conduct.md).
 
 ## Security
 
