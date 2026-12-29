@@ -1,8 +1,9 @@
 # _::Print::Dbg
 
 Provides the `dbg` function, an alternative to `say .raku` or Rakudo's
-[`&dd`](https://docs.raku.org/programs/01-debugging#index-entry-dd).  `&dbg` accepts one or more Raku
-expressions and prints the value of those expressions and the line on which it was called:
+[`&dd`](https://docs.raku.org/programs/01-debugging#Dumper_function_%28dd%29).  `&dbg` accepts one or more Raku
+expressions and prints the value of those expressions and the line on which it was called.  Import it
+with `use _ <&dbg>;`.
 
 <!--doctest hidden => "use _;\n#line 1 example.raku\n" -->
 ```raku
@@ -11,7 +12,7 @@ dbg(42, 5, 'foo'.uc, 1+1);
 # OUTPUT: «[example.raku: 2] (42, 5, "FOO", 2)␤»
 ```
 
-When passed variables, `&dbg` also prints their types and names (an anonymous variable is just `$`):
+When passed variables, `&dbg` also prints their types and names:
 
 <!--doctest hidden => "use _;\n#line 1 example.raku\n" -->
 ```raku
@@ -21,8 +22,7 @@ dbg($i);      # OUTPUT: «[example.raku: 3] Int $i = 42␤»
 dbg($i, @a);  # OUTPUT: «[example.raku: 4] (Int $i=42, Array @a=["a", "b", "c"])␤»
 ```
 
-The output goes to standard error.  Called without arguments, `&dbg` prints `()`, which still shows
-that the line was reached.
+The output goes to standard error.  A bare `dbg` shows that a line was reached.
 
 The biggest difference between `&dbg` and `&dd` is that `&dbg` returns the value(s) it was called
 with, which lets you print an expression without preventing other parts of the code from using that

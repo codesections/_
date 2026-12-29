@@ -1,36 +1,42 @@
 # _::Test::Doctest::Markdown
 
-Provide `&doctest` that tests Raku code contained in a Markdown file (typically a README)
+Provides `&doctest`, which tests the Raku code contained in a Markdown file (typically a README).
 `&doctest`'s primary purpose is to run examples in READMEs and other documentation to ensure that
-all examples compile and run – nothing’s worse than broken examples!  Import it with `use _ :Test` or
-`use Test::Doctest::Markdown`.
+all examples compile and run – nothing’s worse than broken examples!  A whole test file can be as
+short as this:
+
+```
+use _ :Test;
+plan 1;
+doctest 'README.md'.IO;
+```
+
+Note the `.IO`: a `Str` is taken as the Markdown itself.
 
 `&doctest` scans the Markdown file for any [fenced code
 blocks](https://spec.commonmark.org/0.30/#fenced-code-blocks) whose [info
-string](https://spec.commonmark.org/0.30/#info-string) begins with `raku` and tests the code in each
-block, including blocks in lists and quotations.  A fence shown inside another code block isn't a block.
+string](https://spec.commonmark.org/0.30/#info-string) starts with the word `raku` and tests the
+code in each block.  Each of these blocks is one test, so `plan` accordingly.  Markdown without any
+of them fails.
 
-If the code block has `# OUTPUT: «…»` comments, `&doctest` captures the code’s output (standard error
-included) and tests it against the expected output (in which a `␤` stands for a newline); if the code
-block doesn’t have `OUTPUT` comments, `&doctest` tests whether the code runs without an error.  Either
-way, each block is one test, and its description says which line of the file the block starts on.
+If the code block has `OUTPUT` comments, as in `say 6 × 7;  # OUTPUT: «42␤»`, `&doctest` captures
+the code’s output (standard error included) and tests it against the expected output (in which a `␤`
+stands for a newline); if the code block doesn’t have `OUTPUT` comments, `&doctest` tests whether
+the code runs without an error.
 
-Each expected text has to match one or more whole lines, in the order of the comments; a `␤` at its end
-makes no difference.  Other lines can come before, between and after them, so you needn't document
-all that a block prints.  An empty `# OUTPUT: «»` says that nothing at all is printed at that point: between
-the expected texts before and after it, or by the whole block if it is the only one.  An `# OUTPUT:` without
-`«…»` fails the test.
+Each expected text has to match whole lines, in order.  Other lines can come between them, so you
+needn't document everything that a block prints.  An empty `# OUTPUT: «»` says that nothing is
+printed there.  A near miss, such as `# Output: «42»` or `# OUTPUT: 42`, fails the test rather than
+being ignored.
 
-Each code block runs as a program of its own.  Thus a block that doesn't compile (or that calls
-`exit`, which would leave the rest of it untested) fails its own test and no other, two blocks can declare
-the same class, and a block that begins with `use v6.e.PREVIEW;` runs as 6.e.  A block finds the modules that the test file finds: with
-`raku -I. t/readme.rakutest`, that includes the ones you're documenting.  If a block declares a `MAIN`,
+Each block runs as a program of its own, so it needs its own `use` lines, and one that doesn't
+compile fails only its own test.  It finds the modules that the test file finds: to test the README
+of a module you haven't installed, run `raku -I. t/readme.rakutest`.  If a block declares a `MAIN`,
 that `MAIN` is compiled but not called.
 
 `&doctest` also supports adding configuration info by preceding the code block with a
 `<!-- doctest -->` comment; currently, the only config option is `hidden`, which provides setup code
 that’s run as part of the test without being displayed in the rendered Markdown file.
-The comment can have several lines; one that isn't followed by a block of Raku is a failed test.
 
 ````markdown
 <!-- doctest hidden => 'my $name = "Camelia";' -->
