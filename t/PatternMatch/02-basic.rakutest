@@ -77,6 +77,8 @@ subtest 'Any other topic is one argument', {
     { choose :on((1..*).map(* + 1)), -> @list { @list[1] } }.is(3);
     #| A type object is one argument, even that of Hash
     { choose :on(Hash), -> Hash:U $type { $type.^name } }.is('Hash');
+    #| The type object Capture is one argument too
+    { choose :on(Capture), -> Capture:U $type { $type.^name } }.is('Capture');
     #| An object that isn't an Any is one argument
     { choose :on(Mu.new), -> Mu $object { $object.^name } }.is('Mu');
     my class Cached { has %.cache; has $.name }
@@ -124,6 +126,8 @@ subtest "When a branch can't be bound, none matches, or one is no branch at all"
 
     #| A branch that is no block is refused by type
     { choose :on(1), -> 1 { }, 42 }.is.throws(X::TypeCheck, :operation<&choose>, :got(42));
+    #| Without any branches, none matches
+    { choose :on(1) }.is.throws(X::PatternMatch::NoMatch);
 
     my @ran;
     try choose :on(1), -> 1 { @ran.push: 'first' }, -> Int $ { }, -> Int $ { };
