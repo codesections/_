@@ -68,17 +68,19 @@ subtest-in-dir “Links”, -> $dir {
         { written :via($link) }.is.eqv((‘via link’, True, False));
         #| … also where it leads to another link
         { written :via($second) }.is.eqv((‘via second’, True, False));
-        #| … and where it is relative, in another directory than the current one
+        $upward.parent.chmod(0o555);   # the new file belongs beside the target, so this directory needn't be writable
+        #| … and where it is relative, in a write-protected directory that isn't the current one
         { written :via($upward) }.is.eqv((‘via upward’, True, False));
 
         my ($to-nothing, $loop) = <to-nothing loop>.map({ $dir.add($_) });
         $dir.add(‘missing’).symlink($to-nothing);
         $loop.symlink($loop);
         my @before = names $dir;
+        # (`so` handles a Failure, so these fail unless the refusal is thrown, and not just returned)
         #| A link that leads to no file is refused
-        { spurt-atomically $to-nothing, ‘x’ }.is.throws(X::AdHoc, message => *.contains(~$to-nothing));
+        { so spurt-atomically $to-nothing, ‘x’ }.is.throws(X::AdHoc, message => *.contains(~$to-nothing));
         #| … and so is one that leads to itself
-        { spurt-atomically $loop, ‘x’ }.is.throws(X::AdHoc, message => *.contains(~$loop));
+        { so spurt-atomically $loop, ‘x’ }.is.throws(X::AdHoc, message => *.contains(~$loop));
         #| Nothing is made for them, and both are links still
         { (names($dir), $to-nothing.l, $loop.l) }.is.eqv((@before.List, True, True)) }
     else { skip ‘this system makes no symbolic links for us’ }
@@ -108,11 +110,12 @@ subtest-in-dir “What is not replaced”, -> $dir {
     { left-by { spurt-atomically $file, ‘é’, :enc<ascii> } }.is.eqv((True, |$as-it-was));
 
     if !$*DISTRO.is-win && run(‘mkfifo’, ~$pipe, :!err) {
+        # (`so` as for the links above: a refusal is thrown, and not just returned as a Failure)
         #| A named pipe is refused
-        { spurt-atomically $pipe, ‘x’ }.is.throws(X::AdHoc, message => *.contains(~$pipe));
+        { so spurt-atomically $pipe, ‘x’ }.is.throws(X::AdHoc, message => *.contains(~$pipe));
         if $can-link { $pipe.symlink($to-pipe);
                        #| … also where a link leads to it
-                       { spurt-atomically $to-pipe, ‘x’ }.is.throws(X::AdHoc, message => *.contains(~$to-pipe)) }
+                       { so spurt-atomically $to-pipe, ‘x’ }.is.throws(X::AdHoc, message => *.contains(~$to-pipe)) }
         #| It is a pipe still, and everything is as it was
         { ($pipe.e && !$pipe.f, |contents) }.is.eqv((True, |$as-it-was)) }
     else { skip ‘this system makes no named pipes for us’ }
@@ -121,7 +124,7 @@ subtest-in-dir “What is not replaced”, -> $dir {
     $file.chmod(0o444);
     if try $file.open(:a).close { skip ‘this user can write to a write-protected file’ }
     else { #| A write-protected file is refused
-           { spurt-atomically $file, ‘new’ }.is.throws(X::AdHoc, message => *.contains(~$file));
+           { so spurt-atomically $file, ‘new’ }.is.throws(X::AdHoc, message => *.contains(~$file));
            #| … and everything is as it was
            { contents }.is.eqv($as-it-was) }
     $file.chmod(0o644);
