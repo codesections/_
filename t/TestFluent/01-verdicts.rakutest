@@ -118,7 +118,7 @@ $diagnostics   .= result;
 
 my @source   = $program.lines;
 my @expected = @source.keys.grep({ @source[$_] ~~ /^ [holds | not\-so | is\-only | isn\'t\-but | refuses | gives] » / });
-plan 3 + @expected;
+plan 4 + @expected;
 
 is-deeply @checks».split(':', 2)».[0]».Int.unique.List, @expected.map(* + 1).List, 'every line runs'
     or diag $diagnostics.substr(0, 1000);
@@ -135,6 +135,7 @@ for @expected -> $i {
         take "test {$n + 1}: $got, not $expected" if $got ne $expected }
     is @wrong.join("\n"), '', @source[$i].trim }
 
+nok $diagnostics.contains('Fluent.rakumod'), 'no failure is reported in the module';
 is-deeply @failed.grep({ !$diagnostics.contains("at -e line $_\n") }).List, (), 'each failure is reported at its own line';
 
 eval-lives-ok 'use _ :Test; use Test; plan *', 'use Test can come after use _ :Test';
