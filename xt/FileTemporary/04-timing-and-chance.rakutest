@@ -32,8 +32,8 @@ subtest “`exit` in another thread”, {
     my $program = ‘use _; await start { with-tempdir { .put; exit 0 }, :in(@*ARGS[0]) }’;
     my $proc    = run $*EXECUTABLE, “-I$root”, ‘-e’, $program, ~$world, :out;
     my @dirs = $proc.out.slurp(:close).lines;
-    #| `exit` in another thread than the main one removes the directory: the one path that the program printed is gone
-    { @dirs.map(*.IO.e) }.is.eqv((False,)) }
+    #| `exit` in a thread that isn't the main one removes the directory of with-tempdir
+    { @dirs.map({ .IO.e ?? ‘still there’ !! ‘gone’ }) }.is.eqv((‘gone’,)) }
 
 subtest “A signal”, {
     #| What becomes of a program that is sent SIGINT once it has printed the path of its temporary directory

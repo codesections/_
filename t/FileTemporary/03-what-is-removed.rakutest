@@ -18,10 +18,11 @@ my $can-link = so $world.add(‘nowhere’).symlink($world.add(‘link-probe’)
 sub precious(Str $name) {
     given $world.add($name) { .add(‘sub’).mkdir; .add(‘file’).spurt(‘kept’); .add(‘sub/file’).spurt(‘kept’); $_ } }
 #| What tells whether such a directory is as it was made: what its files hold, its mode and that of a file, and
-#| whether it is a link.  (Without a `map`, which would look only when the result is compared)
+#| whether it is a link
 sub state-of(IO::Path $dir) {
     my ($file, $inner) = <file sub/file>.map({ $dir.add($_) });
-    (try $file.slurp), (try $inner.slurp), (try ~$dir.mode), (try ~$file.mode), $dir.l }
+    (file => (try $file.slurp), inner-file => (try $inner.slurp),
+     mode => (try ~$dir.mode),  file-mode => (try ~$file.mode),  is-link => so $dir.l) }
 
 subtest “Hidden files”, {
     my $dir;
@@ -48,7 +49,7 @@ subtest “Links are removed and not followed”, {
                          $world.symlink(.add(‘to-the-parent’)) } }.is.lives;
         #| with-tempdir removes a directory that holds links
         { $dir.e }.isn't.true;
-        #| A directory that links in the temporary one led to keeps its files, its mode and theirs
+        #| A directory outside keeps its files and modes when links in the temporary one lead to it
         { state-of $precious }.is.eqv($kept) }
     else { skip ‘this system makes no symbolic links for us’ }
 
@@ -62,7 +63,7 @@ subtest “Links are removed and not followed”, {
         { $followed }.is.true;
         #| with-tempdir removes a directory that holds a junction
         { $dir.e }.isn't.true;
-        #| A directory that a junction in the temporary one led to keeps its files, its mode and theirs
+        #| A directory outside keeps its files and modes when a junction in the temporary one leads to it
         { state-of $precious }.is.eqv($kept) }
     else { skip ‘only Windows has junctions’ }
 
@@ -83,7 +84,7 @@ subtest “Contents that the block has protected”, {
                    :in($world) }.is.lives;
     #| with-tempdir can remove its directory when the block has write-protected it
     { with-tempdir { @dirs.push($_); .add(‘file’).spurt(‘x’); .chmod(0o500) }, :in($world) }.is.lives;
-    #| with-tempdir leaves no directory behind whose contents, or which itself, the block has protected
+    #| with-tempdir removes its directory though the block has protected it or what is in it
     { @dirs.grep(*.e).elems }.is(0) }
 
 subtest “A relative :in and a change of directory”, {
@@ -101,7 +102,7 @@ subtest “A relative :in and a change of directory”, {
     { $dir.is-absolute }.is.true;
     #| with-tempdir removes the directory though the block has changed $*CWD
     { $dir.e }.isn't.true;
-    #| with-tempdir leaves a directory that has the name of its own in the block's new $*CWD
+    #| with-tempdir doesn't remove a directory of the same name in the block's new $*CWD
     { $decoy.add(‘file’).slurp }.is(‘kept’) }
 
 subtest “The block removes or renames its directory”, {
@@ -132,7 +133,7 @@ subtest “Something else is where the directory was”, {
                        :in($world) }.is.described(“with-tempdir throws when $what is where its directory was”)
                                     .throws(Exception, message => *.contains(~$dir));
         { $*ERR.lines }.is.described(“with-tempdir prints nothing when $what is where its directory was”).eqv([]);
-        { is-there $dir }.is.described(“with-tempdir leaves $what that is where its directory was”).true;
+        { is-there $dir }.is.described(“with-tempdir doesn't remove $what that is where its directory was”).true;
         { moved($dir).d }.is.described(“The moved directory stays where it is when $what has its old path”).true }}
 
 subtest “A directory that can't be removed”, {
@@ -192,5 +193,5 @@ subtest “A name that is taken”, {
             { with-seed { $ran = True } }.is.described(“with-tempdir throws when $what has the name that it chose”)
                                          .throws(Exception, message => *.contains(~$path));
             { $ran }.is.described(“The block doesn't run when $what has the name that was chosen”).eqv(False);
-            { is-there $path }.is.described(“with-tempdir leaves $what that has the name it chose”).true;
+            { is-there $path }.is.described(“with-tempdir doesn't remove $what that has the name it chose”).true;
             delete-tree $path }}}

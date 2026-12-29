@@ -14,8 +14,10 @@ subtest-in-dir “Writing”, -> $dir {
     { spurt-atomically $file, “first\n” }.is.eqv(True);
     #| spurt-atomically makes a file that isn't there yet
     { $file.slurp }.is(“first\n”);
-    #| spurt-atomically replaces what a file holds, and takes the path as a Str too
-    { spurt-atomically ~$file, ‘second’; $file.slurp }.is(‘second’);
+    #| spurt-atomically replaces what a file holds
+    { spurt-atomically $file, ‘second’; $file.slurp }.is(‘second’);
+    #| spurt-atomically takes the path as a Str too
+    { spurt-atomically ~$file, ‘third’; $file.slurp }.is(‘third’);
     #| spurt-atomically can leave a file empty
     { spurt-atomically $file, ‘’; $file.slurp }.is(‘’);
     #| spurt-atomically sees a relative path from the current directory
@@ -127,17 +129,17 @@ subtest-in-dir “What can't be replaced, and what is left then”, -> $dir {
     $dir.add(‘directory’).mkdir.add(‘inside’).spurt(‘kept’);
     $file.spurt(‘old’);
     #| What the file and the directory hold, and the names beside them (but for the pipe below and its link)
-    sub contents {
-        $file.slurp, (try $dir.add(‘directory/inside’).slurp), names($dir).grep(none <pipe to-pipe>).List }
-    my $as-it-was = (‘old’, ‘kept’, <directory file>);
+    sub contents { file   => (try $file.slurp),
+                   inside => (try $dir.add(‘directory/inside’).slurp),
+                   names  => names($dir).grep(none <pipe to-pipe>).List }
+    my $as-it-was = (file => ‘old’, inside => ‘kept’, names => <directory file>);
 
     my @in-vain = ‘to the path of a directory’        => { spurt-atomically $dir.add(‘directory’), ‘x’ },
                   ‘to a file in a missing directory’  => { spurt-atomically $dir.add(‘no/such/file’), ‘x’ },
                   ‘of a character that :enc lacks’    => { spurt-atomically $file, ‘é’, :enc<ascii> };
     for @in-vain -> (:key($what), :value(&write)) {
         { write() }.is.described(“spurt-atomically throws for a write $what”).dies;
-        { contents }.is.described(“After a failed write $what, the file, the directory and the names are as they were”)
-                    .eqv($as-it-was) }
+        { contents }.is.described(“A failed write $what changes nothing in the directory”).eqv($as-it-was) }
 
     if !$*DISTRO.is-win && run(‘mkfifo’, ~$pipe, :!err) {
         #| spurt-atomically refuses a named pipe
@@ -147,7 +149,7 @@ subtest-in-dir “What can't be replaced, and what is left then”, -> $dir {
                        { spurt-atomically $to-pipe, ‘x’ }.is.throws(X::AdHoc, message => *.contains(~$to-pipe)) }
         #| A named pipe that spurt-atomically refuses is a pipe still
         { $pipe.e && !$pipe.f }.is.true;
-        #| After spurt-atomically has refused a named pipe, the file, the directory and the names are as they were
+        #| spurt-atomically changes nothing else in the directory when it refuses a named pipe
         { contents }.is.eqv($as-it-was) }
     else { skip ‘this system makes no named pipes for us’ }
 
@@ -156,7 +158,7 @@ subtest-in-dir “What can't be replaced, and what is left then”, -> $dir {
     if try $file.open(:a).close { skip ‘this user can write to a write-protected file’ }
     else { #| spurt-atomically refuses a write-protected file
            { spurt-atomically $file, ‘new’ }.is.throws(X::AdHoc, message => *.contains(~$file));
-           #| After spurt-atomically has refused a write-protected file, it and all beside it are as they were
+           #| spurt-atomically changes nothing in the directory when it refuses a write-protected file
            { contents }.is.eqv($as-it-was) }
     $file.chmod(0o644);
 
@@ -164,7 +166,7 @@ subtest-in-dir “What can't be replaced, and what is left then”, -> $dir {
     if try $dir.add(‘probe’).open(:x).close { skip ‘this user can write in a write-protected directory’ }
     else { #| spurt-atomically throws for a file in a write-protected directory
            { spurt-atomically $file, ‘new’ }.is.dies;
-           #| After a write in a write-protected directory, the file, the directory and the names are as they were
+           #| A failed write to a file in a write-protected directory changes nothing there
            { contents }.is.eqv($as-it-was) }}
 
 subtest-in-dir “A large file that only its owner can read”, -> $dir {
@@ -187,7 +189,7 @@ subtest-in-dir “A large file that only its owner can read”, -> $dir {
     #| spurt-atomically succeeds every time with 5 MB
     { await $writer }.is.lives;
     if $*DISTRO.is-win { skip ‘Windows has no such modes’ }
-    else               { #| While the new file for one with mode 600 holds any contents, it has that mode too
+    else               { #| A new file that will replace one with mode 600 has that mode before it holds anything
                          { @modes.grep(* ne ‘0600’).unique }.is.eqv(()) }
     #| spurt-atomically writes every byte of 5 MB
     { spurt-atomically $file, $contents; $file.slurp(:bin) eq $contents }.is.true;
