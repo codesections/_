@@ -53,7 +53,9 @@ sub run-all(*@args) {
     my $out  = $proc.out.slurp(:close);
     $proc.exitcode, $out }
 #| The files that some output names, without their directories
-sub named(Str $output) { $output.comb(/<[\w-]>+ <before '.rakutest'>/).unique.sort.List }
+sub named(Str $output) {
+    # (A regex takes minutes to find that there is no name in a line of 1 MB)
+    $output.lines.grep(*.chars < 1000)».comb(/<[\w-]>+ <before '.rakutest'>/).flat.unique.sort.List }
 
 plan 9;
 
