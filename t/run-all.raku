@@ -89,7 +89,7 @@ sub details(@out, @err) {
     my $sorry  = @lines.first(*.starts-with('===SORRY!==='), :k, :end);    # the innermost of nested errors
     my @shown  = do if @starts { failures(@lines, @starts) }
                  elsif @out.grep(&is-failure) -> @not-ok { cut (|@not-ok.map(&shortened), |@lines), 25 }
-                 elsif !@out && $sorry.defined { @lines[$sorry .. *].toggle(?*) }
+                 elsif !@out && $sorry.defined { @lines[$sorry .. *].join("\n").split(/\n\n 'at '/).head }
                  else { |@out.tail(10).map(&shortened), |@lines.tail(20) }
     @shown.join("\n").trim-trailing.subst($*CWD ~ $*SPEC.dir-sep, :g)
 }
