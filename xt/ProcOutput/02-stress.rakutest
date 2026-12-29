@@ -1,0 +1,9 @@
+use _ :Test;
+use _ <&output-of>;
+plan 2;
+
+#| Many commands at once don't wait for each other
+{ (await (^50).map: -> $n { start output-of 'sh', '-c', "sleep .2; echo $n" })».chomp }.is.eqv: (^50)».Str.List;
+
+#| A command that closes its STDIN and goes on isn't disturbed by a big :in
+{ output-of 'sh', '-c', 'exec <&-; sleep .5; echo done', :in('i' x 1_000_000) }.is: "done\n";

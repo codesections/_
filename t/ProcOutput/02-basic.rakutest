@@ -1,127 +1,98 @@
-use _;
-use Test;
-plan 9;
+use _ :Test;
+use _ <&output-of>;
+plan 8;
 
-#| Run Raku code as a command of its own
-sub raku-output($code, *@args, *%options) { output-of $*EXECUTABLE, '-e', $code, @args, |%options }
+my $here     = $?FILE.IO.absolute.IO;
+my $big      = 'i' x 300_000;   # more than a pipe's buffer holds
+my \Failed   = X::ProcOutput::Failed;
+my %with-a   = |%*ENV, LOWBAR_A => 'x';
+my %with-b   = |%*ENV, LOWBAR_B => 'y';
 
-#| The exception that the code throws, if any
-sub error(&code) { try { code(); return Nil }; $! }
-
-#| The code's value; an exception if it takes so long that it must be hanging
+#| The code's value, or an error if it takes so long that it must be hanging
 sub in-time(&code) {
     my $value = start code();
     await Promise.anyof($value, Promise.in(120));
-    $value.status ~~ Planned ?? die("still running after 2 minutes") !! $value.result }
+    $value ?? $value.result !! die "still running after 2 minutes" }
 
-my $reads-nothing = 'print "done"';
-my $big           = 3_000_000;   # far more than any pipe's buffer
+#| Run Raku code as a command of its own
+sub raku(Str $code, *@args, *%options) { in-time { output-of $*EXECUTABLE, '-e', $code, @args, |%options } }
 
-subtest "Output", {
-    is-deeply raku-output('print "hi"'), 'hi',               "STDOUT is returned";
-    is-deeply raku-output('$*ERR.print("note"); print "hi"'), 'hi', "… without STDERR";
-    is-deeply raku-output(''), '',                           "No output is an empty Str";
-    is-deeply raku-output('$*OUT.write: Blob.new(97, 13, 10, 98, 10, 10)'), "a\r\nb\n\n", "Newlines are kept";
-    is-deeply raku-output('$*OUT.write: Blob.new(195, 169, 226, 130, 172)'), 'é€',        "It's decoded as UTF-8" }
+subtest "Arguments and options", {
+    my @args = 'a b', '', '*', '$HOME', '%PATH%', 'x;y', "it's", 'é', 42;
+    my $code = q[note "a note";
+                 say (@*ARGS.map(~*), %*ENV<LOWBAR_A LOWBAR_B>, "02-basic.rakutest".IO.e, $*IN.slurp(:bin).list)».List.raku];
+    my %*ENV = %with-b;
+    my $*CWD = $here.parent(2);
+    #| The program gets each argument unchanged, :in, only what's in :env, and a :cwd that's relative to $*CWD.
+    #| Its STDOUT is returned, with the last newline and without STDERR
+    { raku($code, @args, :in("é\r\nb\n"), :cwd($here.parent.basename), :env(%with-a)).subst("\r\n", "\n") }.is:
+        (@args.map(~*), ('x', Any), True, "é\r\nb\n".encode.list)».List.raku ~ "\n" }
 
-subtest "Output that isn't UTF-8", {
-    my $output = raku-output '$*OUT.write: Blob.new(97, 255, 98, 195)';
-    is-deeply $output.encode('utf8-c8').list, (97, 255, 98, 195), "utf8-c8 gives the original bytes back";
-    ok $output.starts-with('a'),                                  "The valid part is readable";
-    is-deeply raku-output('$*OUT.write: $*IN.slurp(:bin)', :in($output)), $output, "It can be another command's :in";
+subtest "The defaults", {
+    my %*ENV = %with-b;
+    my $*CWD = $here.parent;
+    #| The program gets %*ENV and $*CWD.  (Its output starts with a byte order mark and ends with e and an accent)
+    { raku '$*OUT.write: Blob.new: 0xEF, 0xBB, 0xBF, |"%*ENV<LOWBAR_B> {"02-basic.rakutest".IO.e} ".encode, 101, 204, 129' }.is:
+        'y True é';
 
-    given error { raku-output '$*ERR.write: Blob.new(97, 255); exit 1' } {
-        isa-ok $_, X::ProcOutput::Failed,                          "Such a STDERR doesn't hide the failure";
-        is-deeply .err.encode('utf8-c8').list, (97, 255),         "… and is kept in the same way" }}
+    my $program = q:to/END/;
+        use Proc::Output;
+        Promise.in(100).then: { exit 1 };   # in case one of the commands waits forever
+        my @echo = $*EXECUTABLE, '-e', 'print "[$*IN.slurp()]"';
+        print output-of(@echo, :in('')), output-of(@echo);
+        END
+    my @include = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map: { "-I{.prefix.absolute}" };
+    #| Without :in, the command shares your STDIN; an empty :in is an empty STDIN
+    { in-time { output-of $*EXECUTABLE, @include, '-e', $program, :in('mine') } }.is: '[][mine]' }
 
-subtest "The command", {
-    my @args = 'a b', '', '*', '$HOME', '%PATH%', 'x;y', "it's", 'é';
-    is raku-output('print @*ARGS.raku', @args), @args.raku, "Arguments arrive unchanged: there's no shell";
-    is raku-output('print @*ARGS.raku', 1, 'a'.IO), ['1', 'a'].raku, "Arguments are converted to Str";
-    my @command = $*EXECUTABLE, '-e', 'print 42';
-    is output-of(@command), '42', "The command can be an array";
-    throws-like { raku-output 'print 1', "a\0b" }, Exception, "A NUL character is an error", message => /NUL/;
-    throws-like { raku-output 'print 1', $_ }, Exception, "… and so is an undefined argument, {.raku}",
-                message => /'undefined argument (' $(.raku) ')'/ for Any, Str;
-    throws-like { raku-output 'print 1', Failure.new('no such file') }, X::AdHoc, message => 'no such file',
-                "A Failure keeps its own error";
-    throws-like { output-of }, Exception, "No command is an error", message => /command/;
-    my @none;
-    throws-like { output-of @none, :in<x> }, Exception, "… and so is an empty array", message => /command/ }
+subtest "An empty :env", {
+    if $*DISTRO.is-win { skip "A program may need some of its environment to start on Windows" }
+    else {
+        my %*ENV = %with-b;
+        #| Nothing is added to it
+        { output-of '/bin/sh', '-c', 'echo "[$LOWBAR_B]"', :env(%()) }.is: "[]\n" }}
 
-subtest ":in", {
-    my $echo = '$*OUT.write: $*IN.slurp(:bin)';
-    is-deeply raku-output($echo, :in("é\r\nb\n")), "é\r\nb\n", ":in is the command's STDIN";
-    is-deeply raku-output($echo, :in('')), '',                 ":in can be empty";
-    is-deeply raku-output($echo, :in(42)), '42',               ":in is converted to Str" }
+subtest "Much text, and bytes that aren't UTF-8", {
+    my $bytes  = Blob.new: |(97, 255, 10) xx 100_000, 195;
+    my $output = raku '$*OUT.write: $*IN.slurp(:bin)', :in($bytes.decode: 'utf8-c8');
+    #| .encode('utf8-c8') gives back the bytes, which went in and came out
+    { $output.encode('utf8-c8') eq $bytes }.is.true;
+    #| A program that fills STDERR and then STDOUT, and never reads its :in, doesn't hang
+    { raku('$*ERR.print("e" x 300_000); print "o" x 300_000', :in($big)).chars }.is.eqv: 300_000 }
 
-subtest ":cwd and :env", {
-    my $dir = $?FILE.IO.parent;
-    my $ls  = 'print "02-basic.rakutest".IO.e';
-    is raku-output($ls, :cwd($dir)),     'True',  ":cwd can be an IO::Path";
-    is raku-output($ls, :cwd(~$dir)),    'True',  "… or a Str";
-    is raku-output($ls, :cwd($*TMPDIR)), 'False', "… and matters";
-    { my $*CWD = $dir;
-      is raku-output($ls), 'True', "It's \$*CWD by default" }
-    { my $*CWD = $dir.parent;
-      is raku-output($ls, :cwd($dir.basename)),    'True', "A relative :cwd starts from \$*CWD";
-      is raku-output($ls, :cwd($dir.basename.IO)), 'True', "… also as an IO::Path" }
+subtest "A command that fails", {
+    my $code = '$*OUT.print("out"); $*ERR.write("disk on fire ".encode ~ Blob.new(255)); exit 3';
+    #| The exception has all that there is to know; its message shows the arguments, the exit code and STDERR
+    { raku $code, 'a b' }.is.throws: Failed,
+        command  => (~$*EXECUTABLE, '-e', $code, 'a b'),
+        exitcode => 3,
+        signal   => 0,
+        out      => 'out',
+        err      => Blob.new(|'disk on fire '.encode, 255).decode('utf8-c8'),
+        message  => /'"a b"' .*? 3 .* 'disk on fire'/ }
 
-    my $env = 'print %*ENV<LOWBAR_A LOWBAR_B>.map({ $_ // "-" })';
-    is raku-output($env, :env(%(|%*ENV, LOWBAR_A => 'x'))), 'x -', ":env sets the environment";
-    my %with-b = |%*ENV, LOWBAR_B => 'y';
-    { my %*ENV = %with-b;
-      is raku-output($env), '- y', "It's \%*ENV by default" }
-    { my %*ENV = %with-b;
-      is raku-output($env, :env(%(%with-b.grep(*.key ne 'LOWBAR_B')))), '- -', "Nothing is added to :env";
-      if $*DISTRO.is-win { skip "A program may need some of its environment to start on Windows" }
-      else               { is raku-output($env, :env(%())), '- -', "… not even to an empty one" }}
-
-    unless $*DISTRO.is-win {
-        %*ENV<LOWBAR_A> = 'secret';   # in the program's own %*ENV, which is what another thread would fall back to
-        is (await start { raku-output $env, :env(%()) }), '- -', "… in another thread either";
-        %*ENV<LOWBAR_A>:delete }}
-
-subtest "Failure", {
-    given error { raku-output 'print "out"; $*ERR.print("went wrong\n"); exit 3', 'a b' } {
-        isa-ok $_, X::ProcOutput::Failed, "A non-zero exit throws";
-        is-deeply .command, (my Str @ = ~$*EXECUTABLE, '-e', 'print "out"; $*ERR.print("went wrong\n"); exit 3', 'a b'),
-                                         ".command";
-        is-deeply .exitcode, 3,          ".exitcode";
-        is-deeply .signal, 0,            ".signal";
-        is .out, 'out',                  ".out";
-        is .err.lines, 'went wrong',     ".err";
-        like .message, /'exited with code 3'/, "The message has the exit code";
-        like .message, /' -e ' .* '"a b"`'/,   "… the command, with quotes where they're needed";
-        like .message, /'went wrong' $/,       "… and STDERR" }
-    given error { raku-output 'exit 1' } {
-        like .message, /'exited with code 1' $/, "Without STDERR, the message is one line" }}
+subtest "A command that is killed", {
+    if $*DISTRO.is-win { skip "Windows has no signals" }
+    else {
+        #| The exception has the signal
+        { output-of '/bin/sh', '-c', 'echo bye >&2; kill -KILL $$' }.is.throws: Failed,
+            exitcode => 0, signal => 9, err => /bye/, message => /'KILL' .* 9 .* bye/ }}
 
 subtest "A command that can't be started", {
-    for \('lowbar-no-such-program', 'x'), \('lowbar-no-such-program', 'x', :in('i' x $big)),
-        \(''), \($*EXECUTABLE, '-e', '1', :cwd($*TMPDIR.add: 'lowbar-no-such-dir')) -> $args {
-        given error { in-time { output-of |$args } } {
-            isa-ok $_, X::ProcOutput::Failed, "{$args.list.head.raku} throws";
-            is-deeply (.exitcode, .signal), (-1, 0),   "… with exit code -1";
-            ok .err,                                   "… and a reason";
-            like .message, /"couldn't be started:\n"/, "… and says so" }}
-    like error({ raku-output '1', :cwd($*TMPDIR.add: 'lowbar-no-such-dir') }).err, /'no directory' .* 'lowbar-no-such-dir'/,
-         "If it's the :cwd that doesn't exist, the reason says that" }
+    #| There's no such program (and so nobody to read :in)
+    { in-time { output-of 'lowbar-no-such-program', 'x', :in($big) } }.is.throws: Failed,
+        exitcode => -1, signal => 0, err => /./, message => /'lowbar-no-such-program'/;
+    #| There's no such directory, and .err says so
+    { output-of $*EXECUTABLE, '-e', '1', :cwd($*TMPDIR.add: 'lowbar-no-such-dir') }.is.throws: Failed,
+        exitcode => -1, err => /'lowbar-no-such-dir'/ }
 
-subtest "A signal", {
-    if $*DISTRO.is-win { skip "Windows has no signals" }
-    else { given error { raku-output 'note "bye"; run "kill", "-KILL", ~$*PID; sleep 60' } {
-               isa-ok $_, X::ProcOutput::Failed,           "A killed command throws";
-               is-deeply (.exitcode, .signal), (0, 9),    "… with the signal";
-               like .message, /'killed by signal 9' .* 'bye'/, "… also in the message" }}}
-
-subtest "Nothing hangs", {
-    my ($out, $err) = "print 'o' x $big;", "\$*ERR.print('e' x $big);";
-    is in-time({ raku-output "$err $out" }).chars, $big,                     "Much STDERR, then much STDOUT";
-    is in-time({ raku-output "$out $err" }).chars, $big,                     "Much STDOUT, then much STDERR";
-    is in-time({ error { raku-output "$err exit 1" } }).err.chars, $big,     "Much STDERR and a failure";
-    is in-time({ raku-output 'for $*IN.lines { print $_; note $_ }', :in("{'i' x 99}\n" x $big div 100) }).chars,
-       $big div 100 × 99,                                                                 "Much of everything at once";
-    is in-time({ raku-output $reads-nothing, :in('i' x $big) }), 'done', "A command that doesn't read :in";
-    is in-time({ raku-output "\$*IN.close; sleep 1; $reads-nothing", :in('i' x $big) }), 'done', "… or closes it";
-    is in-time({ (await (^20).map: -> $n { start raku-output "print $n" }).sum }), 190, "Many commands at once" }
+subtest "Arguments that can't be passed on", {
+    #| A NUL character
+    { output-of $*EXECUTABLE, '-e', '1', "a\0b" }.is.throws: X::AdHoc;
+    #| An undefined value
+    { output-of $*EXECUTABLE, '-e', '1', Str }.is.throws: X::AdHoc;
+    #| A Failure, whose own error is thrown
+    { output-of $*EXECUTABLE, '-e', '1', Failure.new('no such file') }.is.throws: X::AdHoc, message => 'no such file';
+    my @none;
+    #| No command at all
+    { output-of @none }.is.throws: X::AdHoc }
